@@ -3,12 +3,13 @@
 #define CONTENT_H
 
 /* ---- enemies */
-enum { E_NONE, E_CRAWL, E_BAT, E_TURRET, E_HOP, E_DRONE, E_SPITTER, E_JELLY, E_KNIGHT, E_WISP, E_CRAB, E_EYE, E_QUEEN, E_GOLEM, E_HEART, E_COUNT };
-#define E_FIRST_BOSS E_CRAB
+enum { E_NONE, E_TICK, E_MOTH, E_VALVE, E_SPRING, E_KEYFLY, E_THORN, E_PUFFER, E_RAM, E_GLOOM, E_HOOK, E_COG, E_BELLJAW, E_MOTHWIDOW, E_DIVER, E_SMELTER, E_SNUFFER, E_COUNT };
+#define E_FIRST_BOSS E_BELLJAW
 #define IS_BOSS(t) ((t) >= E_FIRST_BOSS)
 #define NUM_BOSSES 5
+#define NUM_FRAMES 22
 #define ANIM_STATE 0xFF
-enum { MV_STILL, MV_WALK, MV_FLY, MV_PATROL, MV_HOP, MV_SINE, MV_CHARGE, MV_ORBIT };
+enum { MV_STILL, MV_WALK, MV_FLY, MV_PATROL, MV_HOP, MV_SINE, MV_CHARGE, MV_ORBIT, MV_DIVE, MV_CLING };
 enum { AT_NONE, AT_AIMED, AT_FORWARD, AT_FORWARD3, AT_SPREAD3, AT_DOWN, AT_RING, AT_BOTH, AT_SUMMON };
 typedef struct {
     unsigned char hp;               /* phase is used while energy <= hp */
@@ -19,7 +20,7 @@ typedef struct {
     unsigned char hp, dmg;          /* hit points (boss: boss energy), touch damage */
     unsigned char hx, hy, hw, hh;   /* touch hitbox inside the sprite */
     unsigned char size;             /* 16 or 32 pixels */
-    unsigned char frame_a, frame_b; /* sprite tiles */
+    unsigned char frame_a, frame_b; /* 16 px: index in frame_tile[]; bosses: sprite tile */
     unsigned char anim;             /* frame A when (t >> anim) & 1; ANIM_STATE: when st != 0 */
     unsigned char boss_tiles;       /* bosses: offset of their art in boss_tiles[] */
     unsigned char boss_bit;         /* bosses: bit in boss_dead (0 = not a boss) */
@@ -30,38 +31,41 @@ extern const EnemyDef enemy_defs[E_COUNT];
 extern const Phase phases[];
 
 /* ---- weapons */
-#define NUM_WEAPONS 5
-#define W_BLASTER 0
-#define W_SPREAD 1
-#define W_PLASMA 2
-#define W_MISSILE 3
-#define W_WAVE 4
-enum { PAT_STRAIGHT, PAT_SPREAD, PAT_MISSILE, PAT_WAVE };
+#define NUM_WEAPONS 6
+#define START_WEAPONS 1
+#define W_SPARK 0
+#define W_FAN 1
+#define W_LANCE 2
+#define W_SQUIB 3
+#define W_GHOST 4
+#define W_CINDER 5
+enum { PAT_STRAIGHT, PAT_SPREAD, PAT_MISSILE, PAT_WAVE, PAT_BOMB };
 #define BRK_B 1
 #define BRK_R 2
 #define BRK_G 4
 #define BRK_Y 8
+#define BRK_C 16
 typedef struct {
     unsigned char pattern, speed, life, dmg, cooldown, max;
     unsigned char pierce, walls, breaks;     /* breaks: BRK_* bits */
-    unsigned char spr_r, spr_l, spr_u, sfx;
+    unsigned char spr_r, spr_l, spr_u, spr_ur, spr_ul, sfx, ammo;
 } WeaponDef;
 extern const WeaponDef weapon_defs[NUM_WEAPONS];
-extern const char *const weapon_name[NUM_WEAPONS];
 
 /* ---- abilities (bits in `abilities`) */
-#define AB_BOOTS 1
-#define AB_CLAWS 2
-#define AB_DASH 4
-#define AB_GLIDER 8
-#define AB_HIJUMP 16
-#define AB_HEAT 32
-#define AB_KEY 64
+#define AB_EMBER 1
+#define AB_PUFF 2
+#define AB_HOOKS 4
+#define AB_DASH 8
+#define AB_COIL 16
+#define AB_SPRING 32
+#define AB_OILSKIN 64
+#define AB_KEY 128
 
 /* ---- items: metatile MT_FIRST_ITEM + index */
-#define NUM_ITEM_KINDS 14
-#define TOTAL_ITEMS 29
-enum { FX_WEAPON, FX_ABILITY, FX_TANK, FX_WIN };
+#define NUM_ITEM_KINDS 16
+#define TOTAL_ITEMS 33
+enum { FX_WEAPON, FX_ABILITY, FX_TANK, FX_AMMO, FX_WIN };
 extern const unsigned char item_effect[NUM_ITEM_KINDS], item_arg[NUM_ITEM_KINDS];
 extern const unsigned char item_drop[NUM_ITEM_KINDS];   /* boss bit that reveals it, or 0 */
 extern const char *const item_name[NUM_ITEM_KINDS];
@@ -69,9 +73,9 @@ extern const char *const item_line1[NUM_ITEM_KINDS];
 extern const char *const item_line2[NUM_ITEM_KINDS];
 
 typedef struct { unsigned char x, y; const char *s; } TextLine;
-#define TITLE_LINES 5
-#define ENDING_LINES 3
-extern const TextLine title_text[TITLE_LINES];
+#define STORY_LINES 9
+#define ENDING_LINES 4
+extern const TextLine story_text[STORY_LINES];
 extern const TextLine ending_text[ENDING_LINES];
 extern const char ending_perfect[];
 

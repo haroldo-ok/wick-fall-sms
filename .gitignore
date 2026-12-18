@@ -9,3 +9,4 @@
 *.rst
 shots/
 __pycache__/
+build/

@@ -1,791 +1,744 @@
-"""Background art: the eight zone tilesets (procedural), special blocks and item icons.
+"""Background art: six zone tilesets (procedural), special blocks, item icons.
 
-Each zone gets: two solid fills, solid with an exposed top / bottom / both, two
-backgrounds, floor / ceiling / misc decorations and a one-way platform.
-Edit the *_top/_bg/_floor/... functions to restyle a zone.
+A zone tileset is a dict:
+  tex    32x32 solid texture           (drawn with the zone colours 8..11)
+  trim   function(im, mask) that dresses the exposed edges of a 16x16 block
+  bg     32x32 wall pattern behind the action (12, 13)
+  sets   two 32x32 set pieces hung on the wall here and there
+  floor  two 16x16 ornaments for the ground     ceil   two for ceilings
+  misc   one 16x16 wall ornament                plat   one-way platform
 """
-import random, math, zlib
+import math, random
 from tiles import *
 
-def noise(im, cols, dens, rng, x0=0, y0=0, x1=16, y1=16):
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            if rng.random() < dens: im[y][x] = rng.choice(cols)
+# ------------------------------------------------------------------ brushes
+def px(im, x, y, c):
+    if 0 <= y < len(im) and 0 <= x < len(im[0]): im[y][x] = c
+def rect(im, x, y, w, h, c):
+    for j in range(y, y + h):
+        for i in range(x, x + w): px(im, i, j, c)
+def frame(im, x, y, w, h, c):
+    rect(im, x, y, w, 1, c); rect(im, x, y + h - 1, w, 1, c); rect(im, x, y, 1, h, c); rect(im, x + w - 1, y, 1, h, c)
+def disc(im, cx, cy, r, c, r0=-1):
+    for y in range(len(im)):
+        for x in range(len(im[0])):
+            d = math.hypot(x - cx, y - cy)
+            if r0 < d <= r: im[y][x] = c
+def line(im, x0, y0, x1, y1, c, w=1):
+    n = int(max(abs(x1 - x0), abs(y1 - y0))) or 1
+    for k in range(n + 1):
+        x, y = round(x0 + (x1 - x0) * k / n), round(y0 + (y1 - y0) * k / n)
+        for a in range(w): px(im, x + a, y, c)
+def gear(im, cx, cy, r, teeth, c, hi, lo, phase=0.0):
+    for y in range(len(im)):
+        for x in range(len(im[0])):
+            d = math.hypot(x - cx, y - cy); a = math.atan2(y - cy, x - cx) + phase
+            rr = r if math.cos(a * teeth) > 0 else r - 2.4
+            if d <= rr:
+                im[y][x] = hi if d > rr - 1.2 and (y - cy) < (x - cx) * .3 else lo if d > rr - 1.2 else c
+            if r * .42 < d <= r * .58: im[y][x] = lo
+            if d <= r * .2: im[y][x] = 0
+def t32(c=0): return blank(32, 32, c)
 
-def rock_blocks(base, dark, light, rng, seams=True):
-    im = blank(c=base)
-    noise(im, [dark], .10 if base != 2 else .05, rng); noise(im, [light], .06 if base != 2 else .03, rng)
-    if seams:   # irregular boulder seams
-        for _ in range(3):
-            x, y = rng.randrange(16), rng.randrange(16)
-            for _ in range(9):
-                im[y % 16][x % 16] = dark
-                if rng.random() < .5: x += rng.choice((-1, 1))
-                else: y += 1
-    return im
+# ------------------------------------------------------------------ edges
+U, D, LF, RT = 1, 2, 4, 8                      # exposure mask bits
+def sides(im, mask, dark=8, light=10):
+    if mask & LF:
+        for y in range(16): im[y][0] = 0; im[y][1] = light if y % 8 else dark
+    if mask & RT:
+        for y in range(16): im[y][15] = 0; im[y][14] = dark
+    if mask & D:
+        for x in range(16): im[15][x] = 0; im[14][x] = dark
+    if mask & D and mask & LF: im[14][1] = 0
+    if mask & D and mask & RT: im[14][14] = 0
 
 ZONE = {}
-def mk_zone(name, base, dark, light, top_fn, bg_fn, floor_fn, ceil_fn, misc_fn, plat_fn, bot_dark):
-    rng = random.Random(zlib.crc32(name.encode()))   # stable across runs
-    z = {}
-    z['in'] = [rock_blocks(base, dark, light, rng) for _ in range(2)]
-    t = rock_blocks(base, dark, light, rng); top_fn(t, rng); z['top'] = t
-    b = rock_blocks(base, dark, light, rng)
-    for x in range(16):
-        b[15][x] = bot_dark; b[14][x] = bot_dark if rng.random() < .6 else b[14][x]
-    z['bot'] = b
-    tb = rock_blocks(base, dark, light, rng); top_fn(tb, rng)
-    for x in range(16): tb[15][x] = bot_dark
-    z['tb'] = tb
-    z['bg'] = [bg_fn(rng, i) for i in range(2)]
-    z['floor'] = floor_fn(rng); z['ceil'] = ceil_fn(rng); z['misc'] = misc_fn(rng)
-    z['plat'] = plat_fn(rng)
-    ZONE[name] = z
 
-# ---- cave: brown rock, mossy tops, roots, mushrooms
-def cave_top(im, rng):
-    for x in range(16):
-        h = 2 + (rng.random() < .5)
-        for y in range(h): im[y][x] = 8 if y < h - 1 else 7
-        if rng.random() < .25: im[h][x] = 7
-    for x in range(0, 16, 3): im[0][x] = 11 if rng.random() < .2 else im[0][x]
-def cave_bg(rng, i):
-    im = blank()
-    for _ in range(5 + i * 3):
-        cx, cy, r = rng.randrange(16), rng.randrange(16), rng.randrange(2, 4)
-        for y in range(16):
-            for x in range(16):
-                if (x - cx) ** 2 + (y - cy) ** 2 < r * r and rng.random() < .85: im[y][x] = 4
-    noise(im, [0], .2, rng)
+# ================================================================== G gutters: mossy brick
+def g_tex():
+    im = t32(9)
+    for y in range(32):
+        row = y // 8
+        for x in range(32):
+            bx = (x + (8 if row % 2 else 0)) % 16
+            if y % 8 == 7 or bx == 15: im[y][x] = 8
+            elif y % 8 == 0 or bx == 0: im[y][x] = 10 if (x * 3 + row * 5) % 7 else 9
+            elif y % 8 == 6: im[y][x] = 8 if (x + y) % 2 else 9
+    for (x, y) in ((3, 3), (20, 12), (21, 12), (12, 19), (27, 27), (6, 28)): im[y][x] = 8
+    rect(im, 17, 17, 14, 6, 8); rect(im, 18, 18, 12, 4, 9)       # one sunken brick
     return im
-def cave_floor(rng):
-    im = cave_bg(rng, 0)
-    for mx in (3, 10):           # mushrooms
-        for y in range(11, 16): im[y][mx] = 6; im[y][mx+1] = 6
-        for x in range(mx - 2, mx + 4): im[10][x] = 14; im[9][x] = 14 if mx - 1 <= x <= mx + 2 else im[9][x]
-        im[10][mx - 1] = 15; im[9][mx + 1] = 15
-    for x in range(16):
-        if rng.random() < .5: im[15][x] = 8; im[14][x] = 7 if rng.random() < .5 else im[14][x]
-    return im
-def cave_ceil(rng):
-    im = cave_bg(rng, 0)
-    for rx in (2, 7, 12):        # hanging roots
-        x = rx
-        for y in range(rng.randrange(8, 15)):
-            im[y][x] = 5 if y % 3 else 6
-            if rng.random() < .3: x = max(0, min(15, x + rng.choice((-1, 1))))
-    for x in range(5, 10):       # stalactite
-        for y in range(0, 6 - abs(x - 7) * 2): im[y][x] = 5 if x != 7 else 6
-    return im
-def cave_misc(rng):
-    im = cave_bg(rng, 1)
-    for y in range(4, 12):       # glowing worms / crystal veins
-        for x in range(4, 12):
-            if (x + y) % 5 == 0 and rng.random() < .6: im[y][x] = 7
-    im[7][8] = 8; im[8][7] = 8
-    return im
-def wood_plat(rng):
-    im = blank()
-    for y in range(5):
-        for x in range(16): im[y][x] = 6 if y in (0, 1) else 5
-    for x in (0, 7, 8, 15): im[2][x] = 4; im[3][x] = 4
-    for x in range(16): im[4][x] = 4
-    for x in (2, 13):
-        for y in range(5, 9): im[y][x] = 5
-    return im
-
-# ---- crystal: blue stone, crystal shards
-def crys_top(im, rng):
-    for x in range(16):
-        for y in range(2): im[y][x] = 11 if y == 0 else 10
-    for sx in (2, 7, 12):        # shards poking up
-        for y in range(0, 4):
-            im[y][sx] = 11; im[y][sx + 1] = 13 if y > 1 else 11
-def crys_bg(rng, i):
-    im = blank()
-    for _ in range(3):
-        x, y = rng.randrange(16), rng.randrange(16)
-        for _ in range(12):
-            im[y % 16][x % 16] = 9
-            x += rng.choice((-1, 0, 1)); y += 1
-    for _ in range(2 + i * 2): im[rng.randrange(16)][rng.randrange(16)] = 11
-    if i: im[rng.randrange(16)][rng.randrange(16)] = 1
-    return im
-def shard(im, cx, base_y, h, up=True, c1=11, c2=13, c3=10):
-    for k in range(h):
-        y = base_y - k if up else base_y + k
-        w = max(0, (h - k) // 3)
-        for x in range(cx - w, cx + w + 1):
-            if 0 <= x < 16 and 0 <= y < 16:
-                im[y][x] = c1 if x < cx else c2 if x > cx else c3 if k < h - 2 else 1
-def crys_floor(rng):
-    im = crys_bg(rng, 0)
-    shard(im, 4, 15, 9); shard(im, 9, 15, 13); shard(im, 13, 15, 6, c2=12)
-    return im
-def crys_ceil(rng):
-    im = crys_bg(rng, 0)
-    shard(im, 3, 0, 7, up=False); shard(im, 8, 0, 11, up=False); shard(im, 12, 0, 5, up=False, c2=12)
-    return im
-def crys_misc(rng):
-    im = crys_bg(rng, 1)
-    for (x, y) in ((4, 4), (11, 9), (7, 13)):
-        im[y][x] = 1
-        for d in (-1, 1): im[y][x + d] = 11; im[y + d][x] = 11
-    return im
-def crys_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 11; im[1][x] = 11 if x % 4 else 13; im[2][x] = 10; im[3][x] = 9
-    for x in (3, 4, 11, 12): im[4][x] = 10; im[5][x] = 9
-    im[6][4] = 9; im[6][11] = 9
-    return im
-
-# ---- tech ruins: metal panels, hazard stripes, pipes, lamps, consoles
-def panel(base, light, dark, rng):
-    im = blank(c=base)
-    for i in range(16):
-        im[0][i] = light; im[i][0] = light; im[15][i] = dark; im[i][15] = dark
-    for (x, y) in ((2, 2), (13, 2), (2, 13), (13, 13)): im[y][x] = 1; im[y+1][x] = dark
-    for x in range(4, 12): im[7][x] = dark; im[8][x] = light
-    noise(im, [dark], .04, rng, 1, 1, 15, 15)
-    return im
-def tech_top(im, rng):
-    for y in range(3):
+def g_trim(im, m):
+    if m & U:
         for x in range(16):
-            im[y][x] = 15 if ((x + y) // 2) % 2 == 0 else 0
-    for x in range(16): im[3][x] = 2
-def tech_bg(rng, i):
-    im = blank()
-    for y in range(16):
+            h = (3, 4, 3, 2, 3, 5, 4, 3)[x % 8]
+            for y in range(h): im[y][x] = 11
+            im[0][x] = 5 if x % 4 == 1 else 11; im[h][x] = 8
+    sides(im, m)
+def g_bg():
+    im = t32(0)
+    for y in range(32):
+        for x in range(32):
+            if y % 8 == 7 or (x + (8 if (y // 8) % 2 else 0)) % 16 == 15: im[y][x] = 12
+    for (x, y) in ((4, 3), (5, 3), (22, 11), (13, 20), (14, 20), (27, 28)): im[y][x] = 12
+    return im
+def g_pipe(im):                                 # a wide drain with a grille
+    disc(im, 15.5, 15.5, 13, 8); disc(im, 15.5, 15.5, 11.5, 13); disc(im, 15.5, 15.5, 9.5, 0)
+    for x in (9, 13, 17, 21): line(im, x, 7, x, 24, 8)
+    for a in range(0, 360, 45): px(im, round(15.5 + 12 * math.cos(math.radians(a))), round(15.5 + 12 * math.sin(math.radians(a))), 10)
+    for x in (12, 13, 18): rect(im, x, 26, 1, 6, 11)
+def g_arch(im):                                 # a bricked-up arch
+    for y in range(32):
+        for x in range(4, 28):
+            d = math.hypot(x - 15.5, y - 14)
+            if y >= 14 or d < 12:
+                edge = (x in (4, 5, 26, 27)) if y >= 14 else d > 10
+                im[y][x] = 13 if edge else (12 if (y % 6 == 0 or (x + y // 6 * 4) % 8 == 0) else 0)
+def g_floor0(im):                               # toadstools
+    rect(im, 4, 10, 2, 6, 3); rect(im, 2, 8, 6, 2, 4); rect(im, 3, 7, 4, 1, 4); px(im, 4, 8, 1); px(im, 6, 9, 1)
+    rect(im, 11, 13, 1, 3, 3); rect(im, 10, 11, 3, 2, 4)
+def g_floor1(im):                               # reeds
+    for x, h in ((2, 8), (5, 12), (8, 7), (11, 10), (13, 5)):
+        line(im, x, 15, x + (x % 2), 15 - h, 11); px(im, x + (x % 2), 15 - h, 5)
+def g_ceil0(im):                                # roots
+    for x, h in ((3, 11), (6, 7), (10, 13), (13, 6)): line(im, x, 0, x - 1, h, 11 if x % 2 else 8)
+def g_ceil1(im):                                # rusty pipe stub, dripping
+    rect(im, 5, 0, 6, 5, 8); rect(im, 4, 5, 8, 2, 9); rect(im, 5, 1, 1, 4, 10); px(im, 7, 9, 15); px(im, 7, 10, 15); px(im, 8, 13, 14)
+def g_misc(im): frame(im, 3, 3, 10, 9, 13); [line(im, 5, y, 10, y, 13) for y in (5, 7, 9)]
+def g_plat(im):
+    rect(im, 0, 0, 16, 2, 10); rect(im, 0, 2, 16, 2, 9); rect(im, 0, 4, 16, 1, 8)
+    for x in range(0, 16, 4): px(im, x, 1, 8); px(im, x + 2, 5, 8)
+    rect(im, 2, 5, 2, 3, 8); rect(im, 12, 5, 2, 3, 8)
+
+# ================================================================== K clockworks: brass plate
+def k_tex():
+    im = t32(9)
+    for oy in (0, 16):
+        for ox in (0, 16):
+            rect(im, ox, oy, 16, 1, 10); rect(im, ox, oy, 1, 16, 10); rect(im, ox, oy + 15, 16, 1, 8); rect(im, ox + 15, oy, 1, 16, 8)
+            for (x, y) in ((2, 2), (12, 2), (2, 12), (12, 12)): px(im, ox + x, oy + y, 11); px(im, ox + x + 1, oy + y + 1, 8)
+    disc(im, 24, 8, 4.2, 8); disc(im, 24, 8, 3, 9); px(im, 24, 8, 0); px(im, 23, 8, 0)
+    for y in (21, 24, 27): rect(im, 4, y, 8, 1, 8); rect(im, 4, y + 1, 8, 1, 10)
+    return im
+def k_trim(im, m):
+    if m & U:
+        rect(im, 0, 0, 16, 1, 11); rect(im, 0, 1, 16, 2, 10); rect(im, 0, 3, 16, 1, 8)
+        for x in range(1, 16, 4): rect(im, x, 1, 2, 2, 9)
+    sides(im, m, 8, 11)
+def k_bg():
+    im = t32(0)
+    g = t32(0); gear(g, 8, 8, 8, 8, 12, 12, 12); gear(g, 24, 23, 7, 7, 12, 12, 12, .4)
+    for y in range(32):
+        for x in range(32):
+            if g[y][x]: im[y][x] = 12
+    return im
+def k_gear(im): gear(im, 15.5, 15.5, 15, 10, 13, 9, 8); line(im, 15, 6, 15, 11, 9, 2); line(im, 15, 21, 15, 26, 9, 2)
+def k_clock(im):
+    disc(im, 15.5, 15.5, 14, 9); disc(im, 15.5, 15.5, 12, 10); disc(im, 15.5, 15.5, 11, 12)
+    for a in range(0, 360, 30): px(im, round(15.5 + 9 * math.cos(math.radians(a))), round(15.5 + 9 * math.sin(math.radians(a))), 11)
+    line(im, 15, 16, 15, 8, 11); line(im, 15, 16, 21, 19, 11); px(im, 15, 16, 1)
+def k_floor0(im):                               # crank lever
+    rect(im, 3, 12, 9, 4, 8); rect(im, 4, 12, 7, 1, 10); line(im, 7, 12, 11, 4, 3, 2); disc(im, 12, 3, 1.6, 4)
+def k_floor1(im):                               # spring coil
+    for y in range(6, 15, 3): line(im, 4, y, 11, y + 1, 10); line(im, 11, y + 1, 4, y + 3, 8)
+    rect(im, 3, 15, 10, 1, 9); rect(im, 4, 4, 8, 1, 11)
+def k_ceil0(im):                                # pendulum
+    line(im, 8, 0, 8, 9, 8); disc(im, 8, 11.5, 3.3, 9); px(im, 7, 10, 11); px(im, 7, 11, 11)
+def k_ceil1(im):                                # chain + hook
+    for y in range(0, 10, 3): frame(im, 6, y, 3, 4, 8 if y % 2 else 9)
+    line(im, 7, 10, 7, 12, 9); px(im, 8, 13, 9); px(im, 9, 13, 9); px(im, 10, 12, 9)
+def k_misc(im): disc(im, 8, 8, 5, 8); disc(im, 8, 8, 3.6, 0); line(im, 8, 8, 10, 5, 4); px(im, 5, 8, 3); px(im, 11, 8, 3)
+def k_plat(im):
+    rect(im, 0, 0, 16, 1, 11); rect(im, 0, 1, 16, 2, 9); rect(im, 0, 3, 16, 1, 8)
+    for x in range(0, 16, 4): line(im, x, 4, x + 2, 6, 9); line(im, x + 2, 6, x + 4, 4, 8)
+
+# ================================================================== J glasshouse: garden stone
+def j_tex():
+    im = t32(8); rng = random.Random(5)
+    for (cx, cy, rx, ry) in ((6, 5, 7, 5), (22, 6, 9, 6), (14, 16, 9, 5), (30, 18, 7, 6), (5, 26, 8, 5.5), (22, 27, 8, 5)):
+        for y in range(32):
+            for x in range(32):
+                dx = (x - cx + 16) % 32 - 16; dy = (y - cy + 16) % 32 - 16
+                d = (dx / rx) ** 2 + (dy / ry) ** 2
+                if d < .95: im[y][x] = 10 if d > .5 and dx + dy < -2 else 9
+    for _ in range(14): im[rng.randrange(32)][rng.randrange(32)] = 8
+    return im
+def j_trim(im, m):
+    if m & U:
         for x in range(16):
-            if x in (0, 8) or y in (0, 8): im[y][x] = 2
-    if i:
-        for y in range(3, 6):
-            for x in range(10, 14): im[y][x] = 9
-        im[4][11] = 10
+            h = (4, 3, 5, 4, 3, 6, 4, 3)[x % 8]
+            for y in range(h): im[y][x] = 11 if y < h - 2 else 7
+            im[h][x] = 8
+        px(im, 3, 0, 5); px(im, 11, 1, 1)
+    if m & D:
+        for x in (1, 4, 9, 12): im[13][x] = 7
+    sides(im, m)
+def j_bg():
+    im = t32(0)
+    for k in range(32):
+        im[k][0] = 12; im[k][16] = 12; im[0][k] = 12
+        if k < 16: px(im, k, 16 - k, 12); px(im, 31 - k, 16 - k, 12)
+    for (x, y) in ((5, 22), (6, 23), (7, 22), (22, 25), (23, 26), (24, 25)): im[y][x] = 12
     return im
-def tech_floor(rng):
-    im = tech_bg(rng, 0)          # console with screen
-    for y in range(6, 16):
-        for x in range(2, 14): im[y][x] = 3 if y > 8 else 2
-    for y in range(7, 11):
-        for x in range(4, 12): im[y][x] = 8 if (x + y) % 3 else 11
-    for x in (5, 8, 11): im[13][x] = 14
-    im[13][6] = 15
-    return im
-def tech_ceil(rng):
-    im = tech_bg(rng, 0)          # hanging lamp
-    for y in range(0, 6): im[y][7] = 3; im[y][8] = 2
-    for x in range(4, 12): im[6][x] = 3; im[7][x] = 2
-    for x in range(5, 11): im[8][x] = 15
-    for x in range(6, 10): im[9][x] = 6
-    return im
-def tech_misc(rng):
-    im = tech_bg(rng, 0)          # vertical pipe with valve
-    for y in range(16):
-        im[y][5] = 2; im[y][6] = 3; im[y][7] = 1 if y % 5 == 0 else 3; im[y][8] = 3; im[y][9] = 2
-    for x in range(3, 12): im[10][x] = 14 if x in (3, 11) else 2
-    return im
-def tech_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 1 if x % 4 == 0 else 3; im[1][x] = 3; im[2][x] = 2
-        im[3][x] = 2 if x % 2 == 0 else 0; im[4][x] = 2
-    for i in range(5):   # truss
-        im[3 + 0][i * 3 % 16] = 3
-    return im
+def j_window(im):                               # tall arched pane, vines inside
+    for y in range(32):
+        for x in range(3, 29):
+            d = math.hypot(x - 15.5, y - 14)
+            if y >= 14 or d < 13:
+                im[y][x] = 13 if ((x < 5 or x > 26) if y >= 14 else d > 11) or x in (15, 16) or y in (14, 24) else 12
+    for k in range(26): px(im, round(8 + 3 * math.sin(k / 3)), 31 - k, 7); px(im, round(22 + 2 * math.sin(k / 4)), 31 - k // 2, 7)
+def j_bloom(im):                                # a huge flower
+    line(im, 15, 18, 13, 31, 7, 2)
+    for a in range(0, 360, 60):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        disc(im, 15.5 + 7 * c, 12 + 7 * s, 4.6, 8); disc(im, 15.5 + 7 * c - .6, 12 + 7 * s - .6, 3.2, 9)
+    disc(im, 15.5, 12, 3.6, 5); px(im, 14, 11, 1)
+    for x in range(5): px(im, 8 + x, 28 - x // 2, 7); px(im, 8 + x, 27 - x // 2, 11)
+def j_floor0(im):
+    for x, h, c in ((3, 8, 4), (8, 11, 5), (12, 7, 1)):
+        line(im, x, 15, x, 16 - h, 7); disc(im, x, 15 - h, 1.6, c); px(im, x, 15 - h, 5 if c != 5 else 4); px(im, x + 1, 13, 11); px(im, x + 2, 12, 11)
+def j_floor1(im):
+    for a in (-70, -45, -20, 20, 45, 70):
+        line(im, 8, 15, 8 + 9 * math.sin(math.radians(a)), 15 - 10 * math.cos(math.radians(a)), 11 if a % 2 else 7)
+    line(im, 8, 15, 8, 4, 11)
+def j_ceil0(im):
+    for x, h in ((2, 13), (7, 9), (12, 14)):
+        for y in range(h): px(im, x + (y // 3) % 2, y, 7)
+        for y in range(2, h, 4): px(im, x + 2, y, 11); px(im, x - 1, y + 2, 11)
+def j_ceil1(im):                                # hanging pot
+    line(im, 4, 0, 4, 7, 8); line(im, 11, 0, 11, 7, 8); rect(im, 3, 8, 10, 5, 9); rect(im, 3, 8, 10, 1, 10); rect(im, 5, 13, 6, 1, 8)
+    for x in (4, 7, 10): rect(im, x, 5, 2, 3, 11)
+def j_misc(im): disc(im, 8, 8, 5, 7); line(im, 4, 12, 12, 4, 11); line(im, 8, 8, 8, 4, 11); line(im, 8, 8, 12, 8, 11)
+def j_plat(im):
+    rect(im, 0, 0, 16, 2, 11); rect(im, 0, 2, 16, 2, 9); rect(im, 0, 4, 16, 1, 8)
+    for x in (2, 7, 13): rect(im, x, 2, 1, 5, 7)
 
-# ---- magma: basalt with glowing cracks, embers, drips
-def magma_top(im, rng):
-    for x in range(16):
-        im[0][x] = 15 if rng.random() < .4 else 14
-        im[1][x] = 14
-        im[2][x] = 4 if rng.random() < .7 else 14
-def magma_bg(rng, i):
-    im = blank()
-    for _ in range(4 + 2 * i):
-        cx, cy, r = rng.randrange(16), rng.randrange(16), rng.randrange(2, 4)
-        for y in range(16):
-            for x in range(16):
-                if (x - cx) ** 2 + (y - cy) ** 2 < r * r and rng.random() < .8: im[y][x] = 4
-    for _ in range(2 + i): im[rng.randrange(16)][rng.randrange(16)] = 14
+# ================================================================== C cisterns: glazed tile
+def c_tex():
+    im = t32(9)
+    for oy in range(0, 32, 8):
+        for ox in range(0, 32, 8):
+            rect(im, ox, oy, 8, 1, 10); rect(im, ox, oy, 1, 8, 10); rect(im, ox, oy + 7, 8, 1, 8); rect(im, ox + 7, oy, 1, 8, 8)
+            if (ox // 8 + oy // 8) % 2: rect(im, ox + 1, oy + 1, 6, 6, 8)
+            else: px(im, ox + 2, oy + 2, 11)
+    frame(im, 18, 18, 4, 4, 10); line(im, 10, 1, 13, 6, 0); line(im, 13, 6, 11, 9, 0)
     return im
-def magma_floor(rng):
-    im = magma_bg(rng, 0)
-    for x in range(16):
-        h = rng.randrange(1, 5)
-        for y in range(16 - h, 16): im[y][x] = 2 if rng.random() < .7 else 14
-    for x in (4, 11): im[12][x] = 15; im[11][x] = 14
+def c_trim(im, m):
+    if m & U:
+        rect(im, 0, 0, 16, 2, 11); rect(im, 0, 2, 16, 1, 10)
+        for x in range(0, 16, 8): rect(im, x + 1, 2, 3, 1, 1); px(im, x + 6, 3, 11)
+    if m & D:
+        for x, h in ((2, 3), (6, 2), (10, 3), (14, 2)): rect(im, x, 14 - h, 1, h, 11)
+    sides(im, m, 8, 11)
+def c_bg():
+    im = t32(0)
+    for x in (4, 20): rect(im, x, 0, 1, 32, 12); rect(im, x + 7, 0, 1, 32, 12); rect(im, x + 2, 0, 1, 32, 12)
+    for x in (2, 18): rect(im, x, 14, 12, 1, 12); rect(im, x, 17, 12, 1, 12)
     return im
-def magma_ceil(rng):
-    im = magma_bg(rng, 0)
-    for dx in (3, 9, 13):
-        for y in range(rng.randrange(5, 11)): im[y][dx] = 14 if y % 2 else 15
-    return im
-def magma_misc(rng):
-    im = magma_bg(rng, 1)
-    x = 3
-    for y in range(16):          # glowing fissure
-        im[y][x] = 14;
-        if y % 4 == 0: im[y][min(15, x + 1)] = 15
-        x = max(1, min(14, x + rng.choice((-1, 0, 1))))
-    return im
-def magma_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 14 if x % 5 else 15; im[1][x] = 2; im[2][x] = 2; im[3][x] = 4; im[4][x] = 2 if x % 3 else 4
-    return im
+def c_port(im):                                 # porthole on the deep
+    disc(im, 15.5, 15.5, 14, 8); disc(im, 15.5, 15.5, 13, 9); disc(im, 15.5, 15.5, 10.5, 14)
+    for a in range(0, 360, 45): px(im, round(15.5 + 11.8 * math.cos(math.radians(a + 20))), round(15.5 + 11.8 * math.sin(math.radians(a + 20))), 11)
+    line(im, 10, 13, 14, 9, 15); line(im, 10, 16, 17, 9, 15); disc(im, 20, 20, 1.4, 15); px(im, 18, 16, 15)
+def c_pipe(im):                                 # valve wheel on a main
+    rect(im, 12, 0, 8, 32, 8); rect(im, 13, 0, 2, 32, 13); rect(im, 10, 3, 12, 3, 9); rect(im, 10, 26, 12, 3, 9)
+    disc(im, 15.5, 15.5, 8, 4, 5.6); line(im, 9, 15, 22, 15, 4); line(im, 15, 9, 15, 22, 4); disc(im, 15.5, 15.5, 1.8, 1)
+def c_floor0(im):
+    for x, h in ((3, 7), (7, 11), (12, 6)):
+        for k in range(h): rect(im, x - (h - k) // 5, 15 - k, 1 + (h - k) // 3, 1, 11 if k % 3 else 10)
+def c_floor1(im): rect(im, 4, 7, 8, 9, 8); rect(im, 5, 8, 6, 7, 9); rect(im, 3, 6, 10, 2, 10); rect(im, 6, 4, 4, 2, 14); px(im, 7, 3, 15); px(im, 9, 4, 15)
+def c_ceil0(im):
+    for x, h in ((2, 8), (5, 12), (9, 6), (13, 10)):
+        for k in range(h): rect(im, x - (h - k) // 6, k, 1 + (h - k) // 4, 1, 1 if k < 1 else 11 if k % 4 else 10)
+def c_ceil1(im): rect(im, 2, 0, 12, 4, 8); rect(im, 2, 0, 12, 1, 10); [line(im, x, 4, x, 6 + x % 3, 15) for x in (4, 7, 10)]; px(im, 7, 12, 14)
+def c_misc(im): frame(im, 2, 5, 12, 7, 13); rect(im, 4, 7, 5, 1, 13); rect(im, 4, 9, 8, 1, 13)
+def c_plat(im):
+    rect(im, 0, 0, 16, 1, 1); rect(im, 0, 1, 16, 2, 10); rect(im, 0, 3, 16, 1, 8)
+    for x in range(1, 16, 5): rect(im, x, 4, 1, 3, 11)
 
-mk_zone('C', 5, 4, 6, cave_top, cave_bg, cave_floor, cave_ceil, cave_misc, wood_plat, 4)
-mk_zone('R', 10, 9, 11, crys_top, crys_bg, crys_floor, crys_ceil, crys_misc, crys_plat, 9)
-mk_zone('M', 2, 0, 4, magma_top, magma_bg, magma_floor, magma_ceil, magma_misc, magma_plat, 0)
-rngT = random.Random(9)
-ZONE['T'] = {}
-mk_zone('T', 3, 2, 1, tech_top, tech_bg, tech_floor, tech_ceil, tech_misc, tech_plat, 2)
-ZONE['T']['in'] = [panel(3, 1, 2, rngT), panel(3, 1, 2, rngT)]
-for k in ('top', 'tb'):
-    p = panel(3, 1, 2, rngT); tech_top(p, rngT); ZONE['T'][k] = p
-p = panel(3, 1, 2, rngT)
-for x in range(16): p[15][x] = 0; p[14][x] = 2
-ZONE['T']['bot'] = p
-# magma solid: add glowing cracks to basalt interior
-for k in ('top', 'tb'):
-    ims = ZONE['M'][k] if isinstance(ZONE['M'][k], list) and isinstance(ZONE['M'][k][0][0], list) else [ZONE['M'][k]]
-    for im in ims:
-        r2 = random.Random(len(k))
-        x, y = r2.randrange(4, 12), 4
-        for _ in range(8):
-            if im[y][x] not in (14, 15): im[y][x] = 14
-            y += 1; x = max(0, min(15, x + r2.choice((-1, 1))))
-
-# ---- jungle: earth under thick grass, vines, ferns, flowers
-def jungle_top(im, rng):
-    for x in range(16):
-        h = 3 + (rng.random() < .5)
-        for y in range(h): im[y][x] = 8 if y < h - 1 else 7
-    for x in (2, 9, 13): im[0][x] = 13 if x != 9 else 15
-def jungle_bg(rng, i):
-    im = blank()
-    for _ in range(6 + 3 * i):           # leaf clusters
-        cx, cy = rng.randrange(16), rng.randrange(16)
-        for d in range(4):
-            x, y = cx + rng.choice((-1, 0, 1)) * d, cy + d // 2
-            if 0 <= x < 16 and 0 <= y < 16: im[y][x] = 7
-    if i:
-        for y in range(16): im[y][11] = 7 if y % 3 else 8
+# ================================================================== F foundry: girders
+def f_tex():
+    im = t32(9)
+    for oy in (0, 16):
+        rect(im, 0, oy, 32, 2, 10); rect(im, 0, oy + 2, 32, 1, 2); rect(im, 0, oy + 14, 32, 1, 2); rect(im, 0, oy + 15, 32, 1, 8)
+        for x in range(2, 32, 8): px(im, x, oy + 1, 8); px(im, x + 1, oy + 1, 1)
+    for ox in (0, 16):
+        line(im, ox + 1, 4, ox + 13, 13, 8, 2); line(im, ox + 13, 4, ox + 1, 13, 8, 2)
+    rect(im, 3, 20, 26, 9, 8); rect(im, 4, 21, 24, 7, 2)
+    for x in range(5, 28, 4): rect(im, x, 22, 2, 5, 8)
     return im
-def jungle_floor(rng):
-    im = jungle_bg(rng, 0)
-    for fx in (3, 8, 12):                # ferns
-        for k in range(6):
-            im[15 - k][fx] = 8
-            if k > 1: im[15 - k][fx - (k % 2) * 2 + 1] = 7 if k % 2 else 8
-    im[9][8] = 13; im[10][3] = 15
-    return im
-def jungle_ceil(rng):
-    im = jungle_bg(rng, 0)
-    for vx in (2, 7, 13):                # hanging vines with leaves
-        for y in range(rng.randrange(9, 16)):
-            im[y][vx] = 8 if y % 4 else 7
-            if y % 4 == 2: im[y][vx + 1 if vx < 15 else vx - 1] = 8
-    return im
-def jungle_misc(rng):
-    im = jungle_bg(rng, 1)
-    for y in range(4, 13):               # broad leaf
-        w = 4 - abs(y - 8) // 2
-        for x in range(8 - w, 8 + w): im[y][x] = 8 if x != 8 else 7
-    return im
-def log_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 6; im[1][x] = 5; im[2][x] = 5 if x % 5 else 4; im[3][x] = 4
-    for x in (1, 14): im[1][x] = 8; im[0][x] = 8
-    return im
-
-# ---- ice: blue ice blocks under snow, icicles, frost
-def ice_top(im, rng):
-    for x in range(16):
-        h = 2 + (rng.random() < .4)
-        for y in range(h): im[y][x] = 1
-        im[h][x] = 11
-def ice_bg(rng, i):
-    im = blank(c=0)
-    x, y = rng.randrange(16), 0
-    for _ in range(14):                  # a faint crack through dark ice
-        im[y % 16][x % 16] = 9
-        x += rng.choice((-1, 0, 1)); y += 1
-    for _ in range(1 + 2 * i): im[rng.randrange(16)][rng.randrange(16)] = 10
-    return im
-def icicle(im, cx, length, up=False):
-    for k in range(length):
-        y = 15 - k if up else k
-        im[y][cx] = 1 if k < 2 else 11
-        if k < length // 2: im[y][cx + 1] = 11 if not up else 10
-def ice_floor(rng):
-    im = ice_bg(rng, 0)
-    for x in range(16): im[15][x] = 1; im[14][x] = 1 if rng.random() < .6 else im[14][x]
-    icicle(im, 5, 6, up=True); icicle(im, 11, 4, up=True)
-    return im
-def ice_ceil(rng):
-    im = ice_bg(rng, 0)
-    icicle(im, 2, 10); icicle(im, 7, 13); icicle(im, 12, 7)
-    return im
-def ice_misc(rng):
-    im = ice_bg(rng, 1)
-    for y in range(3, 13):               # frozen crystal
-        w = 3 - abs(y - 8) // 2
-        for x in range(8 - w, 8 + w + 1): im[y][x] = 11 if x < 8 else 10
-    im[6][7] = 1
-    return im
-def ice_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 1; im[1][x] = 11; im[2][x] = 10; im[3][x] = 9
-    icicle(im, 4, 7); icicle(im, 11, 5)
-    for x in range(16): im[0][x] = 1
-    return im
-
-# ---- temple: sandstone bricks, gold trim, urns, banners, glyphs
-def bricks(rng, base=6, mortar=5, hi=15):
-    im = blank(c=base)
-    for y in range(16):
+def f_trim(im, m):
+    if m & U:
+        rect(im, 0, 0, 16, 1, 10); rect(im, 0, 1, 16, 1, 1 if False else 10)
         for x in range(16):
-            if y % 5 == 4 or (x + (4 if (y // 5) % 2 else 0)) % 8 == 7: im[y][x] = mortar
-    noise(im, [mortar], .05, rng); noise(im, [hi], .02, rng)
+            if (x // 4) % 2: rect(im, x, 1, 1, 2, 5)
+            else: rect(im, x, 1, 1, 2, 2)
+        rect(im, 0, 3, 16, 1, 8)
+    if m & D: rect(im, 0, 12, 16, 1, 11)
+    sides(im, m, 8, 10)
+def f_bg():
+    im = t32(0)
+    for y in range(0, 32, 16): rect(im, 0, y, 32, 1, 12)
+    for x in (7, 23):
+        for y in range(1, 32, 4): frame(im, x, y, 2, 3, 12)
+    for x in range(12, 20, 2): rect(im, x, 4, 1, 9, 12)
     return im
-def temple_top(im, rng):
+def f_mouth(im):                                # a furnace mouth, banked low
+    rect(im, 3, 3, 26, 28, 8); frame(im, 3, 3, 26, 28, 2); rect(im, 7, 10, 18, 16, 0)
+    for x in range(7, 25):
+        h = 3 + int(3 * abs(math.sin(x * 1.1))); rect(im, x, 26 - h, 1, h, 11 if x % 3 else 5)
+    for x in (10, 15, 20): rect(im, x, 10, 1, 16, 2)
+    for x in (6, 15, 24): px(im, x, 6, 10)
+    rect(im, 5, 28, 22, 1, 2)
+def f_gauge(im):
+    for cx, cy in ((9, 10), (22, 10)): disc(im, cx, cy, 6.5, 2); disc(im, cx, cy, 5, 10); line(im, cx, cy, cx + 3, cy - 3, 4); px(im, cx, cy, 0)
+    rect(im, 4, 20, 24, 4, 8); rect(im, 4, 20, 24, 1, 2); rect(im, 8, 16, 2, 4, 2); rect(im, 21, 16, 2, 4, 2); rect(im, 14, 24, 4, 8, 8)
+def f_floor0(im): rect(im, 3, 9, 10, 7, 2); rect(im, 3, 9, 10, 1, 10); rect(im, 3, 12, 10, 1, 10); rect(im, 5, 7, 6, 2, 11); px(im, 7, 6, 5)
+def f_floor1(im):                               # slag heap with embers
     for x in range(16):
-        im[0][x] = 15; im[1][x] = 6 if x % 4 else 15; im[2][x] = 5
-def temple_bg(rng, i):
-    im = blank()
-    for y in range(16):
+        h = int(6 * math.sin(x / 16 * math.pi)) + 1; rect(im, x, 16 - h, 1, h, 2 if (x * 7) % 5 else 8)
+    for (x, y) in ((4, 13), (8, 11), (11, 13)): px(im, x, y, 11); px(im, x + 1, y, 5)
+def f_ceil0(im):
+    for y in range(0, 14, 4): frame(im, 4, y, 3, 4, 2); frame(im, 10, y, 3, 4, 2)
+    rect(im, 3, 13, 11, 2, 10)
+def f_ceil1(im): rect(im, 4, 0, 8, 6, 2); rect(im, 3, 6, 10, 2, 9); rect(im, 5, 8, 6, 1, 11); rect(im, 6, 9, 4, 1, 5)
+def f_misc(im): rect(im, 2, 6, 12, 5, 8); [rect(im, x, 7, 1, 3, 11) for x in (4, 6, 9, 11)]
+def f_plat(im):
+    rect(im, 0, 0, 16, 1, 10); rect(im, 0, 1, 16, 1, 9); rect(im, 0, 2, 16, 1, 2)
+    for x in range(16):
+        if x % 3: px(im, x, 3, 2); px(im, x, 4, 8)
+
+# ================================================================== N nightwell: wax and scale
+def n_tex():
+    im = t32(8)
+    for row in range(-1, 5):
+        for col in range(-1, 5):
+            cx, cy = col * 8 + (4 if row % 2 else 0), row * 8
+            for y in range(32):
+                for x in range(32):
+                    dx = (x - cx + 16) % 32 - 16; dy = y - cy
+                    d = math.hypot(dx, dy * .9)
+                    if 0 <= dy < 9 and d < 5.2: im[y][x] = 10 if d > 4.1 and dx < 0 else 8 if d > 4.1 else 9
+    for (x, y) in ((8, 10), (9, 10), (24, 26), (25, 26)): im[y][x] = 11
+    return im
+def n_trim(im, m):
+    if m & U:
         for x in range(16):
-            if y % 5 == 4 or (x + (4 if (y // 5) % 2 else 0)) % 8 == 7: im[y][x] = 4
-    if i:
-        for (x, y) in ((4, 6), (5, 6), (4, 7), (10, 11), (11, 11)): im[y][x] = 5
+            h = (2, 3, 6, 3, 2, 2, 5, 3)[x % 8]
+            for y in range(h): im[y][x] = 11 if y < h - 1 else 10
+            im[h][x] = 8
+        rect(im, 0, 0, 16, 1, 1)
+    sides(im, m, 0, 10)
+def n_bg():
+    im = t32(0)
+    for y in range(32):
+        for x in range(32):
+            v = math.sin(x * math.pi / 8) * 3 + y
+            if int(v) % 16 == 0: im[y][x] = 12
+    for (x, y) in ((5, 7), (27, 21), (14, 27)): im[y][x] = 13
     return im
-def temple_floor(rng):
-    im = temple_bg(rng, 0)
-    for y in range(7, 16):               # urn
-        w = 2 + (y > 9) + (y > 11) - (y > 14)
-        for x in range(8 - w, 8 + w): im[y][x] = 6 if x < 8 else 5
-    for x in range(6, 10): im[7][x] = 15
-    return im
-def temple_ceil(rng):
-    im = temple_bg(rng, 0)
-    for y in range(0, 12):               # hanging banner
-        for x in range(5, 11):
-            im[y][x] = 14 if (x + y) % 6 else 15
-    for x in (5, 7, 9): im[12][x] = 14
-    return im
-def temple_misc(rng):
-    im = temple_bg(rng, 1)
-    for y in range(3, 13):               # glyph panel
-        for x in range(4, 12): im[y][x] = 5
-    for (x, y) in ((6, 5), (7, 5), (6, 6), (9, 8), (9, 9), (8, 9), (6, 11), (7, 10)): im[y][x] = 15
-    return im
-def temple_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 15; im[1][x] = 6; im[2][x] = 6 if x % 8 else 5; im[3][x] = 5; im[4][x] = 4
-    return im
+def n_eye(im):                                  # an unlit watching sigil
+    for y in range(32):
+        for x in range(32):
+            e = abs(x - 15.5) / 15 + (abs(y - 15.5) / 10) ** 2
+            if e < 1: im[y][x] = 13 if e > .72 else 12
+    disc(im, 15.5, 15.5, 5.5, 9); disc(im, 15.5, 15.5, 3.5, 0); px(im, 14, 13, 11)
+    for a in (-60, -30, 0, 30, 60): line(im, 15.5 + 11 * math.sin(math.radians(a)), 15.5 - 10 * math.cos(math.radians(a)), 15.5 + 14 * math.sin(math.radians(a)), 15.5 - 14 * math.cos(math.radians(a)), 13)
+def n_candles(im):                              # snuffed candles on a shelf
+    rect(im, 3, 26, 26, 3, 8); rect(im, 3, 26, 26, 1, 9)
+    for x, h in ((5, 12), (11, 17), (17, 9), (23, 14)):
+        rect(im, x, 26 - h, 4, h, 10); rect(im, x, 26 - h, 1, h, 11); rect(im, x + 3, 26 - h, 1, h, 9); px(im, x + 2, 25 - h, 2)
+        px(im, x + 2, 23 - h, 13); px(im, x + 3, 21 - h, 13); px(im, x + 2, 19 - h, 12)
+def n_floor0(im):
+    for x, h in ((3, 7), (8, 4), (11, 9)): rect(im, x, 16 - h, 3, h, 10); rect(im, x, 16 - h, 1, h, 11); px(im, x + 1, 15 - h, 2)
+def n_floor1(im):
+    for a in (-60, -30, 0, 30, 60): line(im, 8, 15, 8 + 8 * math.sin(math.radians(a)), 15 - 9 * math.cos(math.radians(a)), 9); px(im, round(8 + 8 * math.sin(math.radians(a))), round(15 - 9 * math.cos(math.radians(a))), 11)
+def n_ceil0(im):
+    for x, h in ((2, 9), (6, 13), (10, 7), (13, 11)): line(im, x, 0, x, h, 10); px(im, x, h, 11)
+def n_ceil1(im):
+    for y in range(0, 12): w = 5 - y // 3; rect(im, 8 - w, y, w * 2, 1, 9 if y % 4 else 10)
+    px(im, 8, 13, 11)
+def n_misc(im): disc(im, 8, 8, 5, 13, 3.7); px(im, 8, 8, 10); px(im, 8, 2, 13); px(im, 8, 14, 13)
+def n_plat(im):
+    rect(im, 0, 0, 16, 1, 1); rect(im, 0, 1, 16, 2, 11); rect(im, 0, 3, 16, 1, 9)
+    for x, h in ((2, 3), (6, 2), (10, 4), (14, 1)): rect(im, x, 4, 1, h, 10)
 
-# ---- void: violet stone, starfield, tendrils, runes
-def void_top(im, rng):
-    for x in range(16):
-        im[0][x] = 13; im[1][x] = 1 if rng.random() < .25 else 13; im[2][x] = 12
-def void_bg(rng, i):
-    im = blank()
-    for _ in range(3 + 3 * i): im[rng.randrange(16)][rng.randrange(16)] = rng.choice((1, 13, 9))
-    return im
-def void_floor(rng):
-    im = void_bg(rng, 0)
-    shard(im, 4, 15, 7, c1=13, c2=12, c3=13); shard(im, 11, 15, 10, c1=13, c2=12, c3=13)
-    return im
-def void_ceil(rng):
-    im = void_bg(rng, 0)
-    for tx in (3, 9, 13):                # tendrils
-        x = tx
-        for y in range(rng.randrange(8, 14)):
-            im[y][x] = 12 if y % 3 else 13
-            x = max(0, min(15, x + rng.choice((-1, 0, 1))))
-    return im
-def void_misc(rng):
-    im = void_bg(rng, 1)
-    for a in range(0, 360, 30):          # rune ring
-        x = int(8 + 5 * math.cos(math.radians(a))); y = int(8 + 5 * math.sin(math.radians(a)))
-        im[y][x] = 13
-    im[8][8] = 1; im[7][8] = 13; im[8][7] = 13
-    return im
-def void_plat(rng):
-    im = blank()
-    for x in range(16):
-        im[0][x] = 13; im[1][x] = 12; im[2][x] = 12 if 2 < x < 13 else 0; im[3][x] = 9 if 4 < x < 11 else 0
-    return im
+for z in 'GKJCFN':
+    g = globals(); p = z.lower() + '_'
+    ZONE[z] = dict(tex=g[p + 'tex'](), trim=g[p + 'trim'], bg=g[p + 'bg'](),
+                   sets={'G': (g_pipe, g_arch), 'K': (k_gear, k_clock), 'J': (j_window, j_bloom), 'C': (c_port, c_pipe),
+                         'F': (f_mouth, f_gauge), 'N': (n_eye, n_candles)}[z],
+                   floor=(g[p + 'floor0'], g[p + 'floor1']), ceil=(g[p + 'ceil0'], g[p + 'ceil1']),
+                   misc=g[p + 'misc'], plat=g[p + 'plat'])
 
-mk_zone('J', 5, 4, 8, jungle_top, jungle_bg, jungle_floor, jungle_ceil, jungle_misc, log_plat, 4)
-mk_zone('I', 10, 9, 11, ice_top, ice_bg, ice_floor, ice_ceil, ice_misc, ice_plat, 9)
-mk_zone('V', 12, 0, 13, void_top, void_bg, void_floor, void_ceil, void_misc, void_plat, 0)
-mk_zone('A', 6, 5, 15, temple_top, temple_bg, temple_floor, temple_ceil, temple_misc, temple_plat, 4)
-rngA = random.Random(31)
-ZONE['A']['in'] = [bricks(rngA), bricks(rngA)]
-for k in ('top', 'tb'):
-    b = bricks(rngA); temple_top(b, rngA); ZONE['A'][k] = b
-b = bricks(rngA)
-for x in range(16): b[15][x] = 4
-ZONE['A']['bot'] = b
-
-# ---- shared specials
+# ================================================================== shared specials (colours 0-7, 14, 15)
 def ladder():
     im = blank()
-    for y in range(16):
-        for x in (3, 12): im[y][x] = 6; im[y][x + 1] = 5
-        if y % 4 == 1:
-            for x in range(4, 12): im[y][x] = 6
-        if y % 4 == 2:
-            for x in range(4, 12): im[y][x] = 4
+    for x in (2, 12): rect(im, x, 0, 2, 16, 3); rect(im, x + 1, 0, 1, 16, 2)
+    for y in (2, 10): rect(im, 4, y, 8, 1, 1); rect(im, 4, y + 1, 8, 1, 2)
     return im
-def breakable(c_base, c_hi, c_lo, armour=False):
-    im = blank(c=c_base)
-    for i in range(16):
-        im[0][i] = c_hi; im[i][0] = c_hi; im[15][i] = c_lo; im[i][15] = c_lo
-    if armour:
-        for i in range(2, 14): im[i][i] = 15; im[i][15 - i] = 15
-        for (x, y) in ((2, 2), (13, 2), (2, 13), (13, 13)): im[y][x] = 1
-    else:
-        for (x, y) in [(3,2),(4,3),(4,4),(5,5),(6,5),(7,6),(8,7),(8,8),(9,9),(10,10),(11,10),(12,11),
-                       (8,6),(9,5),(10,4),(11,3),(5,8),(4,9),(3,10),(3,11)]: im[y][x] = 0
-    return im
-def door():
-    im = blank(c=3)
-    for y in range(16):
-        im[y][0] = 2; im[y][15] = 2; im[y][7] = 2; im[y][8] = 1
-    for x in range(16): im[0][x] = 15 if x % 2 else 0; im[15][x] = 15 if x % 2 == 0 else 0
-    for y in range(5, 11):
-        for x in range(5, 11): im[y][x] = 14 if y in (5, 10) or x in (5, 10) else 4
-    im[7][7] = 15; im[8][8] = 15
-    return im
-def spikes():
+def spikes():                                   # broken glass
     im = blank()
-    for s in range(4):
-        cx = s * 4 + 1
-        for y in range(6, 16):
-            hw = (y - 6) // 5
-            for x in range(cx - hw, cx + hw + 2):
-                if 0 <= x < 16: im[y][x] = 3 if x <= cx else 2
-        im[6][cx] = 1
+    for cx, h in ((2, 9), (6, 12), (10, 8), (13, 11)):
+        for k in range(h):
+            w = (h - k) // 4
+            for x in range(cx - w, cx + w + 1): px(im, x, 15 - k, 1 if x < cx else 3 if x == cx else 2)
     return im
-def lava():
+def water(top):
     im = blank(c=14)
-    for x in range(16):
-        h = 3 + int(2 * math.sin(x / 2.5))
-        for y in range(h): im[y][x] = 0
-        im[h][x] = 15
-    for (x, y) in ((3, 10), (10, 8), (12, 13), (6, 12)): im[y][x] = 15
+    if top:
+        for x in range(16):
+            h = 3 + round(1.4 * math.sin(x * math.pi / 8)); rect(im, x, 0, 1, h, 0); px(im, x, h, 1 if x % 8 < 3 else 15); px(im, x, h + 1, 15)
+    for (x, y) in ((2, 9), (3, 9), (4, 9), (10, 12), (11, 12), (9, 6 if not top else 8), (14, 3 if not top else 13)): px(im, x, y, 15)
     return im
-
-
-def missile_block():                     # green: only Missiles break it
-    im = blank(c=8)
-    for i in range(16):
-        im[0][i] = 11; im[i][0] = 11; im[15][i] = 7; im[i][15] = 7
+def black_water(top):                           # the deadly kind: dark, few glints
+    im = blank(c=14)
     for y in range(16):
         for x in range(16):
-            d = ((x - 7.5) ** 2 + (y - 7.5) ** 2) ** .5
-            if 3.5 < d < 5: im[y][x] = 7
-            if d < 1.6: im[y][x] = 1
+            if (x + y) % 2 or y > 9 or not top: im[y][x] = 0 if (x * 5 + y * 3) % 7 else 14
+    if top:
+        for x in range(16): h = 2 + (x % 8 < 4); rect(im, x, 0, 1, h, 0); px(im, x, h, 6); px(im, x, h + 1, 14)
+    else:
+        for (x, y) in ((3, 4), (11, 10)): px(im, x, y, 6)
     return im
-def dash_block():                        # yellow: dash through it
-    im = blank(c=15)
-    for i in range(16):
-        im[0][i] = 1; im[i][0] = 1; im[15][i] = 5; im[i][15] = 5
-    for k, cx in enumerate((4, 9)):      # >> chevrons
-        for d in range(4):
-            im[4 + d][cx + d] = 5; im[11 - d][cx + d] = 5
+def block(base, hi, lo):
+    im = blank(c=base)
+    frame(im, 0, 0, 16, 16, 0); rect(im, 1, 1, 14, 1, hi); rect(im, 1, 1, 1, 14, hi); rect(im, 1, 14, 14, 1, lo); rect(im, 14, 1, 1, 14, lo)
     return im
-def elevator_pad():                      # stand on it, press UP or DOWN to ride
+def blk_glass():                                # B: cracked glass, any shot
+    im = block(6, 1, 2); line(im, 4, 3, 8, 8, 1); line(im, 8, 8, 12, 6, 1); line(im, 8, 8, 6, 13, 1); line(im, 8, 8, 11, 12, 1); return im
+def blk_wax():                                  # R: sealing wax, Arc Lance
+    im = block(4, 5, 2); disc(im, 7.5, 7.5, 5, 2, 3.8); disc(im, 7.5, 7.5, 2.4, 5); return im
+def blk_copper():                               # G: verdigris plate, Squibs
+    im = block(7, 5, 2)
+    for (x, y) in ((4, 4), (11, 4), (4, 11), (11, 11)): disc(im, x, y, 1.3, 1)
+    line(im, 5, 7, 10, 7, 2); line(im, 5, 8, 10, 8, 5); return im
+def blk_flint():                                # Y: flint, Flint Dash
+    im = block(5, 1, 4)
+    for cx in (3, 8):
+        for d in range(4): rect(im, cx + d, 4 + d, 2, 1, 2); rect(im, cx + d, 11 - d, 2, 1, 2)
+    return im
+def blk_clinker():                              # C: clinker, Cinders
+    im = block(2, 3, 0)
+    for (x, y, r) in ((4, 5, 2), (10, 4, 1.6), (7, 10, 2.4), (12, 11, 1.5)): disc(im, x, y, r, 3); disc(im, x + .5, y + .5, r - .9, 4)
+    return im
+def door():                                     # D: Hearth door
+    im = block(2, 3, 0); rect(im, 7, 1, 2, 14, 0); disc(im, 7.5, 7.5, 4.5, 5); disc(im, 7.5, 7.5, 3.2, 4); rect(im, 7, 6, 2, 4, 0); return im
+def gate():                                     # I: portcullis while a boss is awake
     im = blank()
-    for x in range(16):
-        im[10][x] = 1; im[11][x] = 3; im[12][x] = 3 if x % 4 else 15; im[13][x] = 2
-        im[14][x] = 2; im[15][x] = 3
-    for k in range(3):                   # up / down arrows
-        for x in range(5 - k, 6 + k): im[2 + k][x] = 15
-        for x in range(10 - k, 11 + k): im[7 - k][x] = 15
+    for x in (1, 6, 11): rect(im, x, 0, 3, 16, 3); rect(im, x, 0, 1, 16, 1); rect(im, x + 2, 0, 1, 16, 2)
+    for y in (3, 11): rect(im, 0, y, 16, 2, 2); rect(im, 0, y, 16, 1, 3)
     return im
+def flood_gate():                               # X: opens when the Hearth is lit
+    im = block(3, 1, 2); rect(im, 3, 3, 10, 10, 2)
+    for y in (4, 7, 10): rect(im, 4, y, 8, 2, 4)
+    return im
+def vent():                                     # V: a rising draft
+    im = blank()
+    for x, o in ((3, 0), (8, 5), (12, 9)):
+        for y in range(16):
+            k = (y + o) % 16
+            if k < 7: px(im, x + (1 if k in (2, 3) else 0), y, 3 if k < 4 else 2)
+    return im
+def vent_base():
+    im = vent(); rect(im, 0, 12, 16, 4, 2); rect(im, 0, 12, 16, 1, 3); [rect(im, x, 13, 2, 2, 0) for x in (2, 7, 12)]; return im
+def save_top():
+    im = blank(); rect(im, 6, 0, 4, 1, 3); frame(im, 5, 1, 6, 2, 3); rect(im, 3, 3, 10, 2, 3); rect(im, 3, 4, 10, 1, 2)
+    rect(im, 4, 5, 8, 8, 5); frame(im, 4, 5, 8, 8, 2); disc(im, 7.5, 9, 2.2, 4); rect(im, 7, 7, 2, 4, 1); rect(im, 3, 13, 10, 2, 3); rect(im, 6, 15, 4, 1, 2)
+    return im
+def save_base():
+    im = blank(); rect(im, 7, 0, 2, 12, 2); rect(im, 7, 0, 1, 12, 3); rect(im, 5, 3, 6, 1, 3); rect(im, 4, 12, 8, 2, 3); rect(im, 2, 14, 12, 2, 2); rect(im, 2, 14, 12, 1, 3)
+    return im
+def exit_lamp():                                # E: the street lamp home
+    im = save_base(); rect(im, 3, 0, 10, 2, 5); return im
 
-SAVE = parse("""
-...3333333333...
-..322222222223..
-..320000000023..
-..320888888023..
-..320811118023..
-..320888888023..
-..320777777023..
-..320888888023..
-..320777777023..
-..320888888023..
-..320000000023..
-..322222222223..
-.33333333333333.
-.32222222222223.
-3333333333333333
-3333333333333333
-""")
-GUN = parse("""
+# ------------------------------------------------------------------ item icons (colours 1-7)
+def icon(s): return parse(s)
+ITEM_ART = {}
+def I(k, s): ITEM_ART[k] = icon(s)
+I('EMBER', """
 ................
-................
-................
-................
-....3333333333..
-...3222222222211
-...32bbbbbb223..
-...3222222222211
-...3332233333...
-.....3223.......
-.....3223.......
-.....3333.......
-................
-...ffffffffff...
-................
-................
-""")
-BOOTS = parse("""
-................
-................
-................
-....5555........
-....5ee5........
-....5ee5........
-....5ee5..5555..
-....5ee5..5ee5..
-....5ee55.5ee5..
-...5eeee5.5ee5..
-..5eeeee5.5ee55.
-..5555555.eeeee5
-.........5eeeee5
-.........5555555
-...ffffffffff...
-................
-""")
-CLAWS = parse("""
-................
-................
-..1...1...1.....
-..3...3...3.....
-..3...3...3.....
-..33..33..33....
-...3...3...3....
-..d3ddd3ddd3d...
-.dd333333333dd..
-.d33333333333d..
-.d3333333333d...
-..dddddddddd....
-................
-...ffffffffff...
-................
-................
-""".replace('d', 'c'))
-PLASMA = parse("""
-................
-................
-................
-....dddddddd....
-...d11111111d...
-..d1ddddddd11d..
-..d1d......d1d..
-..d1d.1111.d1d..
-..d1d.1111.d1d..
-..d1d......d1d..
-..d11ddddddd1d..
-...d11111111d...
-....dddddddd....
-...ffffffffff...
-................
-................
-""")
-KEY = parse("""
-................
-................
-.....ffff.......
-....fe..ef......
-...fe.ff.ef.....
-...fef..fef.....
-...fe.ff.ef.....
-....fe..ef......
-.....feef.......
-.....feef.......
-.....feefff.....
-.....feefeef....
-.....feefff.....
-.....feefeef....
-......fffff.....
-................
-""")
-TANK = parse("""
-................
-.....444444.....
-....4eeeeee4....
-...4eee11eee4...
-...4ee1111ee4...
-...4eee11eee4...
-...4eeeeeeee4...
-...4333333334...
-...4222222224...
-...4eeeeeeee4...
-...4eeeeeeee4...
-...4ee1111ee4...
-....4eeeeee4....
-.....444444.....
-................
-................
-""")
-CORE = parse("""
-.....eeeeee.....
-...eeffffffee...
-..efff1111fffe..
-.eff11111111ffe.
-.ef1111111111fe.
-eff1111ff1111ffe
-ef111ffffff111fe
-ef11ffeeeeff11fe
-ef11ffeeeeff11fe
-ef111ffffff111fe
-eff1111ff1111ffe
-.ef1111111111fe.
-.eff11111111ffe.
-..efff1111fffe..
-...eeffffffee...
-.....eeeeee.....
-""")
-
-
-SPREAD = parse("""
-................
-.............f..
-...........ff...
-....33333333f...
-...3222222222fff
-...3bbbbbb22....
-...3222222222fff
-....3332233333f.
-.....3223.....f.
-.....3223.......
-.....3333.......
-................
-................
-...ffffffffff...
-................
-................
-""")
-DASH = parse("""
-................
-................
-................
-....5555........
-....5ff5........
-.1..5ff5..5555..
-1...5ff5..5ff5..
-.1..5ff5..5ff5..
-1..5ffff5.5ff5..
-.15fffff5.5ff55.
-1.5555555.fffff5
-.........5fffff5
-.1.......5555555
-1...............
-...dddddddddd...
-................
-""")
-GLIDER = parse("""
-................
-.......dd.......
-......d11d......
-.....dddddd.....
-....dcccccd.....
-...dccccccccd...
-..dcccccccccd...
-.dcccccdcccccd..
-dcccccd.dccccccd
-dccccd...dcccccd
-dcccd.....dccccd
-dccd.......dcccd
-ddd.........dddd
-................
-...ffffffffff...
-................
-""")
-MISSILE = parse("""
-................
-................
-................
-................
-....33..........
-...3e33333333...
-..3ee111111113..
-.3eee111111111f.
-..3ee111111113..
-...3e33333333...
-....33..........
-................
-................
-...ffffffffff...
-................
-................
-""")
-HIJUMP = parse("""
-................
-......ffff......
-.....f1111f.....
-......ffff......
-.....333333.....
-....3......3....
-.....333333.....
-....3......3....
-.....333333.....
-....3......3....
-.....333333.....
-....3......3....
-...3333333333...
+.......4........
+......44........
+......444.......
+.....4454.......
+....445544..4...
+....455554.44...
+...44551554.4...
+...45511554.....
+...45511154.....
+...44511544.....
+....445544......
+.....4444.......
+..333333333333..
 ...2222222222...
 ................
-................
 """)
-HEAT = parse("""
-.......f........
-......fef.......
-.....fe1ef......
-.....fe1ef......
-....feeeeef.....
-...44444444.....
-..4eeeeeeee4....
-..4e111111e4....
-..4e1eeee1e4....
-..4e111111e4....
-..4eeeeeeee4....
-...4ee44ee4.....
-...4ee4.4ee4....
-...444..444.....
+I('SQUIB', """
 ................
-................
-""")
-WAVE = parse("""
-................
-................
-................
-..dd.......dd...
-.d11d.....d11d..
-d1..1d...d1..1d.
-d....1d.d1....1d
-......1d1.......
-.......d........
-................
-...bbbbbbbbbb...
-..b1111111111b..
-...bbbbbbbbbb...
-................
+..........5.....
+.........515....
+..........5.....
+.........3......
+........3.......
+.....444444.....
+.....411144.....
+.....444444.....
+.....433344.....
+.....444444.....
+.....411144.....
+.....444444.....
+.....222222.....
 ................
 ................
 """)
-
-# item icons by the id used in content.ITEMS
-ITEM_ART = {'GUN': GUN, 'BOOTS': BOOTS, 'CLAWS': CLAWS, 'PLASMA': PLASMA, 'KEY': KEY, 'TANK': TANK, 'CORE': CORE,
-            'SPREAD': SPREAD, 'DASH': DASH, 'GLIDER': GLIDER, 'MISSILE': MISSILE, 'HIJUMP': HIJUMP, 'HEAT': HEAT, 'WAVE': WAVE}
+I('PUFF', """
+................
+...5555555555...
+...2222222222...
+....44444444....
+.....444444.....
+....44444444....
+.....444444.....
+....44444444....
+.....444444.....
+...5555555555...
+...2222222222...
+.......33.......
+......3333......
+....1..1..1.....
+...1..1....1....
+................
+""")
+I('CINDER', """
+................
+................
+.......22.......
+.....223322.....
+....23344332....
+...2334554332...
+...2345115432...
+..233451154332..
+..233445544332..
+...2334443332...
+...2233333322...
+....22333322....
+......2222......
+................
+................
+................
+""")
+I('FAN', """
+................
+5......5......5.
+.5.....5.....5..
+..5...111...5...
+...5.11111.5....
+....3333333.....
+...322222223....
+...324444423....
+...324444423....
+...322222223....
+....3333333.....
+......232.......
+......232.......
+......333.......
+................
+................
+""")
+I('HOOKS', """
+................
+...33......33...
+..3..3....3..3..
+.1....3..3....1.
+.1....3..3....1.
+......3..3......
+......3..3......
+.....333333.....
+.....344443.....
+....33444433....
+....34444443....
+....34444443....
+....33333333....
+....22222222....
+................
+................
+""")
+I('COIL', """
+................
+.......11.......
+......1551......
+.......44.......
+...4444444444...
+...5........5...
+...4444444444...
+...5........5...
+...4444444444...
+...5........5...
+...4444444444...
+......3333......
+......3223......
+.....333333.....
+.....222222.....
+................
+""")
+I('DASH', """
+................
+................
+.........1......
+........151.....
+.1111....1......
+.....333........
+...33.333.......
+.1.3...3333.....
+...333..3333....
+1...33333333....
+.....33333223...
+..1...222222....
+................
+..111111111111..
+................
+................
+""")
+I('SPRING', """
+................
+....33333333....
+....22222222....
+.....1....1.....
+....3......3....
+.....333333.....
+.....1....1.....
+....3......3....
+.....333333.....
+.....1....1.....
+....3......3....
+.....333333.....
+....33333333....
+....22222222....
+................
+................
+""")
+I('OILSKIN', """
+................
+.....555555.....
+....55....55....
+....5.2222.5....
+....5.2222.5....
+...5555555555...
+..555552255555..
+..55.55225.555..
+..55.55225..55..
+..55.55555..55..
+..22.55225..22..
+.....55225......
+....5555555.....
+....5555555.....
+....2222222.....
+................
+""")
+I('LANCE', """
+................
+.............1..
+............161.
+...........161..
+..........161...
+.........161....
+........161.....
+...3...161......
+...33.161.......
+....3331........
+....2333........
+...222.33.......
+..222...33......
+.222............
+.22.............
+................
+""")
+I('KEY', """
+................
+....55555.......
+...5544455......
+..554...455.....
+..54.444.45.....
+..54.4.4.45.....
+..54.444.45.....
+..554...455.....
+...5544455......
+....55555.......
+......5.........
+......555.......
+......5.........
+......5555......
+......5.........
+................
+""")
+I('GHOST', """
+................
+........1.......
+.......11.......
+......131...1...
+......131..11...
+.....1331..1....
+....133331.1....
+...1336633131...
+..133666633331..
+..136611663331..
+..136111166331..
+..136111166331..
+...1366663331...
+....13333331....
+......1111......
+................
+""")
+I('TANK', """
+................
+......3333......
+.....322223.....
+....33333333....
+....31444413....
+...3114444113...
+...3144554413...
+...3145115413...
+...3145115413...
+...3144554413...
+...3114444113...
+....31444413....
+....33333333....
+...3222222223...
+................
+................
+""")
+I('PACK', """
+................
+................
+....5....5......
+...3....3..5....
+...44..44.3.....
+...44..44.44....
+...44..44.44....
+..222222222222..
+..277777777772..
+..277117711772..
+..277117711772..
+..277777777772..
+..222222222222..
+................
+................
+................
+""")
+I('HEARTH', """
+.......4........
+......44........
+......454....4..
+...4.4454...44..
+...444554..444..
+....455554.454..
+...4455555.554..
+...45555555554..
+...455515555544.
+...445511155554.
+....455111554...
+..332451115233..
+..322222222223..
+..333333333333..
+...32......23...
+..333......333..
+""")

@@ -1,125 +1,116 @@
-"""The metatile catalogue: every 16x16 block the map can use, its four tiles
-and its collision property (P_*), plus the pause-map tiles.
+"""The metatile catalogue: every 16x16 block, its four 8x8 tiles, its property.
 
-Zone metatiles are allocated in their AREA's tile pool (swapped at elevator
-rides); specials, items and map icons go in the COMMON pool (always loaded).
+The first NZ metatiles are ROLES that every zone draws its own way (metatile 5
+is "stone exposed above and left" everywhere); world.c loads the current zone's
+version into RAM at zone doors. The rest are common: hazards, blocks, items.
 """
 from tiles import *
 from art_tiles import *
-import art_sprites
-import content
+import art_sprites, content
 import world as W
 
-# ===================================================================== areas and their enemies
-WORLD_ROWS = W.build()
-NAREAS = W.GY // W.AREA_ROWS
-def area_of_cell_row(y): return (y // W.SH) // W.AREA_ROWS
+WORLD_ROWS, SCREEN_ROOM = W.build()
+ZONES = W.ZONES
+NZONES = len(ZONES)
 
-ZONE_LETTERS = 'CTRMJIAV'
-ZONE_AREA = {}
-for gy, line in enumerate(W.ZONES):
-    for z in line:
-        a = gy // W.AREA_ROWS
-        assert ZONE_AREA.setdefault(z, a) == a, f'zone {z} is used in two areas'
-
-# which enemy frames each area needs (placed enemies + anything their bosses summon)
+# which enemy frames each zone needs (placed enemies + anything its bosses summon)
 by_char = {e['char']: e for e in content.ENEMIES}
 by_id = {e['id']: e for e in content.ENEMIES}
-area_frames = [set() for _ in range(NAREAS)]
-def need(e, a):
-    if e['size'] == 16: area_frames[a].update(e['frames'])
+zone_frames = [set() for _ in ZONES]
+def need(e, z):
+    if e['size'] == 16: zone_frames[z].update(e['frames'])
     for p in e['phases']:
-        if p['summon']: need(by_id[p['summon']], a)
+        if p['summon']: need(by_id[p['summon']], z)
+def zone_at(x, y): return ZONES.index(W.ROOMS[SCREEN_ROOM[y // W.SH][x // W.SW]].zone)
 for y, row in enumerate(WORLD_ROWS):
-    for c in row:
-        if c in by_char: need(by_char[c], area_of_cell_row(y))
-WINDOW_TILES, area_spr_tiles = art_sprites.layout_enemy_window(area_frames)
+    for x, c in enumerate(row):
+        if c in by_char: need(by_char[c], zone_at(x, y))
+WINDOW_TILES, zone_spr, zone_frame_map = art_sprites.layout_enemy_window(zone_frames)
 S_ = art_sprites.S_
 SPR_COMMON = art_sprites.SPR_COMMON
 S_['BOSS'] = SPR_COMMON + WINDOW_TILES
-SPR_TOTAL = SPR_COMMON + WINDOW_TILES + art_sprites.BOSS_TILES
+SPR_TOTAL = S_['BOSS'] + art_sprites.BOSS_TILES
 assert SPR_TOTAL <= 192, f'{SPR_TOTAL} sprite tiles > 192'
-TAIL = list(range(256 + SPR_TOTAL, 448))
 
-# ===================================================================== metatiles
-MT = []          # list of (name, image, prop, pool) ; pool = 'common' or area number
-PROPS = ['EMPTY', 'SOLID', 'ONEWAY', 'LADDER', 'SPIKE', 'LAVA', 'DEEP', 'SAVE', 'ELEVATOR',
-         'BREAKB', 'BREAKR', 'BREAKG', 'BREAKY', 'DOOR', 'ITEM']
+PROPS = ['EMPTY', 'SOLID', 'ONEWAY', 'LADDER', 'SPIKE', 'WATER', 'DEEP', 'SAVE', 'EXIT', 'VENT',
+         'BREAKB', 'BREAKR', 'BREAKG', 'BREAKY', 'BREAKC', 'DOOR', 'ITEM']
 P = {n: i for i, n in enumerate(PROPS)}
-def add_mt(name, im, prop, pool='common'):
-    MT.append((name, im, P[prop], pool)); return len(MT) - 1
+BG_PRIORITY = 0x1000
 
-MTID = {}
-MTID['empty'] = add_mt('empty', blank(), 'EMPTY')
-for z in ZONE_LETTERS:
-    if z not in ZONE_AREA: continue
-    zz, a = ZONE[z], ZONE_AREA[z]
-    for k, im, prop in (('in0', zz['in'][0], 'SOLID'), ('in1', zz['in'][1], 'SOLID'), ('top', zz['top'], 'SOLID'),
-                        ('bot', zz['bot'], 'SOLID'), ('tb', zz['tb'], 'SOLID'), ('bg0', zz['bg'][0], 'EMPTY'),
-                        ('bg1', zz['bg'][1], 'EMPTY'), ('floor', zz['floor'], 'EMPTY'), ('ceil', zz['ceil'], 'EMPTY'),
-                        ('misc', zz['misc'], 'EMPTY'), ('plat', zz['plat'], 'ONEWAY')):
-        MTID[z + k] = add_mt(z + k, im, prop, a)
-MTID['ladder'] = add_mt('ladder', ladder(), 'LADDER')
-MTID['spike'] = add_mt('spike', spikes(), 'SPIKE')
-MTID['lava'] = add_mt('lava', lava(), 'LAVA')
-deep = lava()
-for x in range(16): deep[0][x] = 14; deep[1][x] = 15 if x % 3 else 14
-MTID['deep'] = add_mt('deep', deep, 'DEEP')
-MTID['save'] = add_mt('save', SAVE, 'SAVE')
-MTID['elev'] = add_mt('elev', elevator_pad(), 'ELEVATOR')
-MT_SPECIAL = len(MT)            # everything from here may be cleared/hidden at run time
-MTID['B'] = add_mt('B', breakable(10, 11, 9), 'BREAKB')
-MTID['R'] = add_mt('R', breakable(14, 15, 4, armour=True), 'BREAKR')
-MTID['G'] = add_mt('G', missile_block(), 'BREAKG')
-MTID['Y'] = add_mt('Y', dash_block(), 'BREAKY')
-MTID['D'] = add_mt('D', door(), 'DOOR')
-MT_FIRST_ITEM = len(MT)
-for it in content.ITEMS:                      # item order = content.ITEMS order
-    MTID[it['char']] = add_mt(it['id'], ITEM_ART[it['id']], 'ITEM')
+# ===================================================================== zone roles
+def over(base, fn):
+    im = [list(r) for r in base]; fn(im); return im
+def zone_images(z):
+    t = ZONE[z]; out = []
+    q = [(0, 0), (16, 0), (0, 16), (16, 16)]           # phase = (x & 1) + (y & 1) * 2
+    tex = [sub(t['tex'], x, y, 16, 16) for x, y in q]
+    bg = [sub(t['bg'], x, y, 16, 16) for x, y in q]
+    out += [(f'in{i}', im, 'SOLID') for i, im in enumerate(tex)]
+    for m in range(1, 16):
+        im = [list(r) for r in tex[0]]; t['trim'](im, m); out.append((f'm{m}', im, 'SOLID'))
+    out.append(('fake', tex[0], 'EMPTY'))
+    out += [(f'bg{i}', im, 'EMPTY') for i, im in enumerate(bg)]
+    for k, fn in enumerate(t['sets']):
+        big = over(t['bg'], fn)
+        out += [(f'set{k}{i}', sub(big, x, y, 16, 16), 'EMPTY') for i, (x, y) in enumerate(q)]
+    out += [('fl0', over(bg[0], t['floor'][0]), 'EMPTY'), ('fl1', over(bg[1], t['floor'][1]), 'EMPTY'),
+            ('ce0', over(bg[2], t['ceil'][0]), 'EMPTY'), ('ce1', over(bg[3], t['ceil'][1]), 'EMPTY'),
+            ('misc', over(bg[3], t['misc']), 'EMPTY')]
+    pl = blank(); t['plat'](pl); out.append(('plat', pl, 'ONEWAY'))
+    return out
+zone_mts = [zone_images(z) for z in ZONES]
+NZ = len(zone_mts[0])
+MTID = {name: i for i, (name, _, _) in enumerate(zone_mts[0])}
+MT_PROP = [P[p] for _, _, p in zone_mts[0]]
 
-# ---- tile allocation: common first, then each area in what is left
-common = TilePool('common', range(FONT_TILES, 256))
+# ===================================================================== common metatiles
+COMMON_MT = []
+def add_mt(name, im, prop):
+    MTID[name] = NZ + len(COMMON_MT); COMMON_MT.append(im); MT_PROP.append(P[prop])
+add_mt('ladder', ladder(), 'LADDER')
+add_mt('spike', spikes(), 'SPIKE')
+add_mt('water1', water(True), 'WATER');       add_mt('water0', water(False), 'WATER')
+add_mt('deep1', black_water(True), 'DEEP');   add_mt('deep0', black_water(False), 'DEEP')
+add_mt('save1', save_top(), 'EMPTY');         add_mt('save', save_base(), 'SAVE')
+add_mt('exit1', save_top(), 'EMPTY');         add_mt('exit', save_base(), 'EXIT')
+add_mt('V', vent(), 'VENT')
+MT_SPECIAL = NZ + len(COMMON_MT)              # from here on a cell may be hidden at run time
+for c, im, p in (('B', blk_glass(), 'BREAKB'), ('R', blk_wax(), 'BREAKR'), ('G', blk_copper(), 'BREAKG'),
+                 ('Y', blk_flint(), 'BREAKY'), ('C', blk_clinker(), 'BREAKC'), ('D', door(), 'DOOR'),
+                 ('I', gate(), 'DOOR'), ('X', flood_gate(), 'DOOR'), ('W', vent(), 'VENT')):
+    add_mt(c, im, p)
+MT_FIRST_ITEM = NZ + len(COMMON_MT)
+for it in content.ITEMS: add_mt(it['char'], ITEM_ART[it['id']], 'ITEM')
+NUM_MT = NZ + len(COMMON_MT)
+assert NUM_MT <= 128, 'the RAM metatile table holds 128'
+
+# ===================================================================== tile slots
 def quads(im): return [sub(im, x, y, 8, 8) for (x, y) in ((0, 0), (8, 0), (0, 8), (8, 8))]
-meta_entries = [None] * len(MT)
-for i, (name, im, prop, pool) in enumerate(MT):
-    if pool == 'common': meta_entries[i] = [common.tile(q) for q in quads(im)]
-
-# ---- minimap tiles (pause screen): 16 border variants + save marker + elevator
-def map_tile(mask):        # mask bits: 1 up open, 2 right open, 4 down open, 8 left open
-    im = blank(8, 8, 10)
+common = TilePool('common', range(FONT_TILES, 256))
+common_entries = [[common.tile(q) for q in quads(im)] for im in COMMON_MT]
+def map_tile(mask):                           # bits: 1 up open, 2 right, 4 down, 8 left
+    im = blank(8, 8, 6)
     for i in range(8):
-        if not mask & 1: im[0][i] = 11
-        if not mask & 4: im[7][i] = 11
-        if not mask & 8: im[i][0] = 11
-        if not mask & 2: im[i][7] = 11
+        if not mask & 1: im[0][i] = 1
+        if not mask & 4: im[7][i] = 1
+        if not mask & 8: im[i][0] = 1
+        if not mask & 2: im[i][7] = 1
     return im
 MAP_TILES = [common.tile(map_tile(m)) for m in range(16)]
 MAP_SAVE_TILE = common.tile(parse("""
-33333333
-3aaaaaa3
-3a8888a3
-3a8118a3
-3a8118a3
-3a8888a3
-3aaaaaa3
-33333333
+66666666
+66644666
+66455466
+64511546
+64511546
+66455466
+66644666
+66666666
 """))
-MAP_ELEV_TILE = common.tile(parse("""
-33333333
-3ffffff3
-3f1ff1f3
-3ffffff3
-3ffffff3
-3f1ff1f3
-3ffffff3
-33333333
-"""))
-common.slots.extend(TAIL)            # common may spill into the tail too
-area_pools = []
-for a in range(NAREAS):
-    pool = TilePool(f'area {a}', list(range(1, FONT_TILES)) + list(common.slots), parent=common)
-    for i, (name, im, prop, p) in enumerate(MT):
-        if p == a: meta_entries[i] = [pool.tile(q) for q in quads(im)]
-    area_pools.append(pool)
-for i, e in enumerate(meta_entries):
-    if e is None: meta_entries[i] = [0, 0, 0, 0]    # a zone no area uses
+TAIL = list(range(256 + SPR_TOTAL, 448))
+zone_pools, zone_entries = [], []
+for z in range(NZONES):
+    pool = TilePool(f'zone {ZONES[z]}', list(range(1, FONT_TILES)) + list(common.slots) + TAIL, parent=common)
+    ents = [[pool.tile(q) for q in quads(im)] for _, im, _ in zone_mts[z]]
+    ents[MTID['fake']] = [e | BG_PRIORITY for e in ents[MTID['fake']]]      # hides Wick behind it
+    zone_pools.append(pool); zone_entries.append(ents)

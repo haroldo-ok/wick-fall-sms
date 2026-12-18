@@ -3,72 +3,61 @@
 
 const EnemyDef enemy_defs[E_COUNT] = {
     { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },   /* E_NONE */
-    { 2, 2, 1, 5, 14, 11, 16, 98, 102, 3, 0, 0, 255, 0, 1 },   /* E_CRAWL */
-    { 1, 1, 2, 2, 12, 9, 16, 90, 94, 2, 0, 0, 255, 1, 1 },   /* E_BAT */
-    { 3, 2, 1, 5, 14, 11, 16, 122, 122, 3, 0, 0, 255, 2, 1 },   /* E_TURRET */
-    { 3, 2, 1, 6, 14, 10, 16, 110, 106, ANIM_STATE, 0, 0, 255, 3, 1 },   /* E_HOP */
-    { 2, 2, 2, 3, 12, 10, 16, 114, 118, 2, 0, 0, 255, 4, 1 },   /* E_DRONE */
-    { 3, 2, 2, 4, 12, 12, 16, 130, 134, 4, 0, 0, 255, 5, 1 },   /* E_SPITTER */
-    { 2, 2, 2, 2, 12, 12, 16, 114, 118, 3, 0, 0, 255, 6, 1 },   /* E_JELLY */
-    { 6, 3, 2, 1, 12, 15, 16, 126, 122, ANIM_STATE, 0, 0, 255, 7, 1 },   /* E_KNIGHT */
-    { 2, 2, 3, 3, 10, 10, 16, 138, 142, 2, 0, 0, 255, 8, 1 },   /* E_WISP */
-    { 24, 3, 3, 3, 26, 29, 32, 162, 146, 3, 0, 1, 255, 9, 2 },   /* E_CRAB */
-    { 40, 3, 4, 4, 24, 24, 32, 162, 146, 3, 32, 2, 255, 11, 3 },   /* E_EYE */
-    { 36, 3, 3, 4, 26, 24, 32, 162, 146, 3, 64, 4, 255, 14, 2 },   /* E_QUEEN */
-    { 48, 4, 2, 2, 28, 30, 32, 162, 146, 3, 96, 8, 255, 16, 2 },   /* E_GOLEM */
-    { 60, 4, 4, 4, 24, 24, 32, 162, 146, 3, 128, 16, 16, 18, 3 },   /* E_HEART */
+    { 4, 5, 1, 4, 14, 12, 16, 18, 19, 3, 0, 0, 255, 0, 1 },   /* E_TICK */
+    { 2, 4, 2, 2, 12, 10, 16, 8, 9, 3, 0, 0, 255, 1, 1 },   /* E_MOTH */
+    { 8, 5, 2, 2, 12, 14, 16, 20, 21, 5, 0, 0, 255, 2, 1 },   /* E_VALVE */
+    { 6, 6, 2, 3, 12, 13, 16, 15, 14, ANIM_STATE, 0, 0, 255, 3, 1 },   /* E_SPRING */
+    { 4, 5, 2, 3, 12, 11, 16, 6, 7, 2, 0, 0, 255, 4, 1 },   /* E_KEYFLY */
+    { 8, 6, 2, 3, 12, 13, 16, 16, 17, 4, 0, 0, 255, 5, 1 },   /* E_THORN */
+    { 6, 6, 2, 2, 12, 11, 16, 10, 11, 4, 0, 0, 255, 6, 1 },   /* E_PUFFER */
+    { 14, 10, 2, 2, 12, 14, 16, 13, 12, ANIM_STATE, 0, 0, 255, 7, 1 },   /* E_RAM */
+    { 8, 8, 3, 3, 10, 11, 16, 2, 3, 3, 0, 0, 255, 8, 1 },   /* E_GLOOM */
+    { 6, 8, 3, 1, 10, 14, 16, 5, 4, ANIM_STATE, 0, 0, 255, 9, 1 },   /* E_HOOK */
+    { 8, 7, 2, 2, 12, 12, 16, 0, 1, 2, 0, 0, 255, 10, 1 },   /* E_COG */
+    { 50, 10, 3, 4, 26, 28, 32, 128, 112, 4, 0, 1, 255, 11, 2 },   /* E_BELLJAW */
+    { 70, 10, 5, 4, 22, 22, 32, 128, 112, 4, 32, 2, 255, 13, 3 },   /* E_MOTHWIDOW */
+    { 90, 12, 4, 2, 24, 26, 32, 128, 112, 4, 64, 4, 255, 16, 3 },   /* E_DIVER */
+    { 120, 15, 3, 5, 26, 27, 32, 128, 112, 4, 96, 8, 255, 19, 3 },   /* E_SMELTER */
+    { 150, 15, 5, 4, 22, 24, 32, 128, 112, 4, 128, 16, 24, 22, 3 },   /* E_SNUFFER */
 };
 
 const Phase phases[] = {
-    { 2, MV_WALK, 4, 0, AT_NONE, 0, 0, 2, 2, 0 },   /* CRAWL */
-    { 1, MV_FLY, 6, 100, AT_NONE, 0, 0, 2, 2, 0 },   /* BAT */
-    { 3, MV_STILL, 0, 0, AT_AIMED, 128, 18, 2, 2, 0 },   /* TURRET */
-    { 3, MV_HOP, 8, 60, AT_NONE, 0, 0, 2, 2, 0 },   /* HOP */
-    { 2, MV_PATROL, 8, 80, AT_DOWN, 64, 5, 2, 2, 0 },   /* DRONE */
-    { 3, MV_STILL, 0, 0, AT_SPREAD3, 96, 17, 2, 2, 0 },   /* SPITTER */
-    { 2, MV_SINE, 3, 24, AT_RING, 150, 13, 1, 2, 0 },   /* JELLY */
-    { 6, MV_CHARGE, 28, 120, AT_NONE, 0, 0, 2, 2, 0 },   /* KNIGHT */
-    { 2, MV_FLY, 10, 140, AT_AIMED, 110, 15, 3, 2, 0 },   /* WISP */
-    { 24, MV_WALK, 8, 150, AT_FORWARD, 70, 0, 2, 3, 0 },   /* CRAB */
-    { 12, MV_WALK, 10, 120, AT_FORWARD3, 40, 0, 2, 3, 0 },   /* CRAB */
-    { 40, MV_ORBIT, 4, 80, AT_AIMED, 54, 0, 2, 3, 0 },   /* EYE */
-    { 26, MV_ORBIT, 8, 80, AT_SPREAD3, 54, 0, 2, 3, 0 },   /* EYE */
-    { 12, MV_ORBIT, 8, 80, AT_RING, 36, 0, 2, 3, 0 },   /* EYE */
-    { 36, MV_FLY, 5, 255, AT_SUMMON, 120, 0, 2, 3, 2 },   /* QUEEN */
-    { 18, MV_FLY, 8, 255, AT_SPREAD3, 50, 0, 2, 3, 0 },   /* QUEEN */
-    { 48, MV_CHARGE, 24, 255, AT_BOTH, 90, 0, 2, 3, 0 },   /* GOLEM */
-    { 24, MV_WALK, 12, 70, AT_RING, 60, 0, 2, 3, 0 },   /* GOLEM */
-    { 60, MV_ORBIT, 4, 56, AT_RING, 90, 0, 1, 3, 0 },   /* HEART */
-    { 40, MV_ORBIT, 6, 72, AT_SUMMON, 100, 0, 2, 3, 9 },   /* HEART */
-    { 20, MV_ORBIT, 10, 88, AT_SPREAD3, 30, 0, 3, 3, 0 },   /* HEART */
+    { 4, MV_WALK, 5, 0, AT_NONE, 0, 0, 2, 5, 0 },   /* TICK */
+    { 2, MV_FLY, 6, 96, AT_NONE, 0, 0, 2, 5, 0 },   /* MOTH */
+    { 8, MV_STILL, 0, 0, AT_AIMED, 120, 17, 2, 5, 0 },   /* VALVE */
+    { 6, MV_HOP, 9, 50, AT_NONE, 0, 0, 2, 5, 0 },   /* SPRING */
+    { 4, MV_PATROL, 8, 56, AT_DOWN, 70, 10, 2, 5, 0 },   /* KEYFLY */
+    { 8, MV_STILL, 0, 0, AT_SPREAD3, 110, 16, 2, 5, 0 },   /* THORN */
+    { 6, MV_SINE, 3, 20, AT_RING, 160, 13, 1, 5, 0 },   /* PUFFER */
+    { 14, MV_CHARGE, 24, 112, AT_NONE, 0, 0, 2, 8, 0 },   /* RAM */
+    { 8, MV_FLY, 6, 130, AT_AIMED, 120, 15, 2, 7, 0 },   /* GLOOM */
+    { 6, MV_DIVE, 24, 28, AT_NONE, 0, 0, 2, 5, 0 },   /* HOOK */
+    { 8, MV_CLING, 7, 0, AT_NONE, 0, 0, 2, 5, 0 },   /* COG */
+    { 50, MV_HOP, 10, 50, AT_BOTH, 90, 0, 2, 8, 0 },   /* BELLJAW */
+    { 24, MV_HOP, 13, 28, AT_RING, 80, 0, 1, 8, 0 },   /* BELLJAW */
+    { 70, MV_ORBIT, 5, 64, AT_SUMMON, 130, 0, 2, 8, 2 },   /* MOTHWIDOW */
+    { 45, MV_ORBIT, 7, 64, AT_SPREAD3, 70, 0, 2, 8, 0 },   /* MOTHWIDOW */
+    { 20, MV_FLY, 7, 255, AT_RING, 80, 0, 1, 8, 0 },   /* MOTHWIDOW */
+    { 90, MV_ORBIT, 5, 90, AT_AIMED, 50, 0, 2, 8, 0 },   /* DIVER */
+    { 55, MV_FLY, 6, 255, AT_DOWN, 30, 0, 2, 8, 0 },   /* DIVER */
+    { 28, MV_ORBIT, 9, 96, AT_RING, 60, 0, 2, 8, 0 },   /* DIVER */
+    { 120, MV_WALK, 9, 110, AT_FORWARD3, 80, 0, 2, 10, 0 },   /* SMELTER */
+    { 70, MV_CHARGE, 26, 255, AT_BOTH, 70, 0, 2, 10, 0 },   /* SMELTER */
+    { 35, MV_HOP, 14, 24, AT_RING, 70, 0, 2, 10, 0 },   /* SMELTER */
+    { 150, MV_ORBIT, 5, 80, AT_AIMED, 40, 0, 2, 10, 0 },   /* SNUFFER */
+    { 95, MV_ORBIT, 7, 100, AT_SUMMON, 110, 0, 2, 8, 9 },   /* SNUFFER */
+    { 50, MV_FLY, 9, 255, AT_RING, 64, 0, 2, 10, 0 },   /* SNUFFER */
 };
 
 const WeaponDef weapon_defs[NUM_WEAPONS] = {
-    { PAT_STRAIGHT, 5, 40, 1, 6, 3, 0, 0, BRK_B, 44, 44, 44, 2 },   /* BLASTER */
-    { PAT_SPREAD, 4, 26, 1, 14, 6, 0, 0, BRK_B, 46, 46, 46, 2 },   /* SPREAD */
-    { PAT_STRAIGHT, 6, 34, 2, 8, 3, 1, 0, BRK_B | BRK_R, 48, 48, 50, 9 },   /* PLASMA */
-    { PAT_MISSILE, 6, 60, 5, 28, 1, 0, 0, BRK_B | BRK_R | BRK_G, 52, 54, 56, 7 },   /* MISSILE */
-    { PAT_WAVE, 4, 48, 2, 10, 3, 1, 1, 0, 58, 58, 58, 9 },   /* WAVE */
+    { PAT_STRAIGHT, 5, 40, 2, 7, 3, 0, 0, BRK_B, 8, 8, 8, 8, 8, 2, 0 },   /* SPARK */
+    { PAT_SPREAD, 4, 22, 2, 15, 6, 0, 0, BRK_B, 10, 10, 10, 10, 10, 2, 0 },   /* FAN */
+    { PAT_STRAIGHT, 7, 30, 4, 10, 3, 1, 0, BRK_B | BRK_R, 12, 12, 14, 16, 18, 9, 0 },   /* LANCE */
+    { PAT_MISSILE, 6, 60, 10, 24, 2, 0, 0, BRK_B | BRK_G, 20, 22, 24, 20, 22, 6, 1 },   /* SQUIB */
+    { PAT_WAVE, 4, 48, 5, 11, 3, 1, 1, 0, 26, 26, 26, 26, 26, 9, 0 },   /* GHOST */
+    { PAT_BOMB, 0, 45, 6, 14, 2, 1, 1, BRK_B | BRK_C, 28, 28, 28, 28, 28, 3, 0 },   /* CINDER */
 };
-const char *const weapon_name[NUM_WEAPONS] = { "BLASTER", "SPREAD", "PLASMA", "MISSILE", "WAVE" };
 
-const unsigned char item_effect[NUM_ITEM_KINDS] = { FX_WEAPON, FX_ABILITY, FX_ABILITY, FX_WEAPON, FX_WEAPON, FX_ABILITY, FX_ABILITY, FX_WEAPON, FX_ABILITY, FX_ABILITY, FX_ABILITY, FX_WEAPON, FX_TANK, FX_WIN };
-const unsigned char item_arg[NUM_ITEM_KINDS] = { 0, 1, 2, 2, 1, 4, 8, 3, 16, 32, 64, 4, 2, 0 };
-const unsigned char item_drop[NUM_ITEM_KINDS] = { 0, 0, 0, 1, 0, 0, 0, 4, 0, 8, 0, 2, 0, 16 };
-const char *const item_name[NUM_ITEM_KINDS] = { "BLASTER", "JET BOOTS", "GRIP CLAWS", "PLASMA BEAM", "SPREAD GUN", "DASH BOOTS", "GLIDER CAPE", "MISSILES", "HI-JUMP COIL", "HEAT SUIT", "CORE KEY", "WAVE BEAM", "ENERGY TANK", "THE CORE" };
-const char *const item_line1[NUM_ITEM_KINDS] = { "FIRE WITH BUTTON 1.", "PRESS 2 IN MIDAIR", "HOLD TOWARD A WALL TO SLIDE,", "PIERCES FOES. DOUBLE DAMAGE.", "THREE SHOTS IN A FAN.", "TAP A DIRECTION TWICE TO DASH.", "HOLD 2 WHILE FALLING", "SLOW TO FIRE, HEAVY DAMAGE.", "ALL YOUR JUMPS", "LAVA CAN NO LONGER", "IT OPENS THE CORE DOORS", "PASSES THROUGH WALLS.", "MAXIMUM ENERGY +2.", "" };
-const char *const item_line2[NUM_ITEM_KINDS] = { "SHATTERS BLUE CRACKED BLOCKS.", "FOR A SECOND JUMP.", "THEN PRESS 2 TO WALL JUMP.", "DOWN+1 SWITCHES WEAPONS.", "HOLD UP TO FIRE UPWARD.", "DASH THROUGH YELLOW BLOCKS.", "TO GLIDE ACROSS CHASMS.", "BLASTS GREEN BLOCKS.", "GO MUCH HIGHER.", "HURT YOU.", "GUARDED BY THE WARDEN.", "THE CORE HEART FEARS IT.", "ENERGY FULLY RESTORED.", "" };
-
-const TextLine title_text[5] = {
-    { 10, 4, "H O L L O W" },
-    { 12, 6, "C O R E" },
-    { 4, 15, "2 JUMP   1 FIRE   UP+1 AIM" },
-    { 4, 16, "DOWN+1 WEAPON   PAUSE MAP" },
-    { 9, 19, "PRESS 1 OR 2" },
-};
-const TextLine ending_text[3] = {
-    { 8, 8, "MISSION COMPLETE" },
-    { 3, 10, "THE CORE HEART IS STILLED" },
-    { 3, 11, "AND THE CORE IS RECLAIMED." },
-};
-const char ending_perfect[] = "PERFECT EXPLORER!";
+const unsigned char item_effect[NUM_ITEM_KINDS] = { FX_ABILITY, FX_WEAPON, FX_WEAPON, FX_ABILITY, FX_WEAPON, FX_ABILITY, FX_ABILITY, FX_ABILITY, FX_ABILITY, FX_ABILITY, FX_WEAPON, FX_ABILITY, FX_WEAPON, FX_TANK, FX_AMMO, FX_WIN };
+const unsigned char item_arg[NUM_ITEM_KINDS] = { 1, 3, 5, 2, 1, 4, 16, 8, 32, 64, 2, 128, 4, 10, 5, 0 };
+const unsigned char item_drop[NUM_ITEM_KINDS] = { 0, 0, 0, 1, 0, 0, 0, 2, 0, 4, 0, 0, 8, 0, 0, 16 };

@@ -1,31 +1,41 @@
 /* ===========================================================================
- * world.c - the map, areas + elevators, the camera and the scrolling nametable.
+ * world.c - the map, rooms and zones, the camera and the scrolling nametable.
  *
- * The world map (bank 3) is WORLD_W x WORLD_H metatiles of 16x16 px, split
- * into NAREAS areas stacked vertically (AREA_H cells each). The camera stays
- * inside the current area; elevators move the player between areas and swap
- * in that area's tiles and enemy sprites (banks AREA_BANK0 + area).
- * Things that change at run time sit on top of the map:
+ * The world map (bank 3) is WORLD_W x WORLD_H metatiles of 16x16 px, carved
+ * into ROOMS (rectangles of whole screens). The camera never leaves the current
+ * room. Each room belongs to a ZONE; a zone bank holds that zone's palette, its
+ * drawing of every metatile, its tiles and its enemies' sprites. load_zone()
+ * copies the metatile table to RAM so the streaming code can run with the map
+ * bank mapped.
+ *
+ * Things that change at run time sit on top of the map (see mt_at):
  *   cleared[]   one bit per cell: broken blocks and collected items
- *   AB_KEY opens doors; boss_dead reveals boss drops (content.py ITEMS 'drop')
+ *   boss_lock   portcullises      escape_on   flood gates, escape drafts
+ *   AB_KEY      the Hearth door   boss_dead   boss drops
  *
  * Scrolling: the VDP nametable is 32x28 tiles and is used as a ring buffer.
  * Each frame the camera moves at most CAM_MAX_STEP px, so at most one new
- * 8 px tile column and one tile row are needed. They are built into RAM
- * buffers here (update_camera) and copied in VBlank (stream_vblank).
+ * tile column and one tile row are needed. They are built into RAM buffers
+ * here (update_camera) and copied in VBlank (stream_vblank).
  * ======================================================================== */
 #include "game.h"
 
 unsigned char cleared[WORLD_W * WORLD_H / 8];
-unsigned char explored[REG_W * REG_H / 8];
-unsigned char cur_area;
+unsigned char explored[GRID_W * GRID_H / 8];
+unsigned int meta_tiles[NUM_MT * 4];
+unsigned char frame_tile[NUM_FRAMES];
+unsigned char zone_palette[16];
+unsigned char cur_room, cur_zone, boss_lock;
+int room_l, room_t, room_r, room_b;
 
 int cam_x, cam_y;
+unsigned char cam_moved;                                 /* did the last update_camera move it? */
 unsigned char col_lo, row_lo, row_lo_slot, vscroll;      /* tile column/row range held in VRAM */
 unsigned char col_pending, row_pending, pend_col, pend_row, pend_row_slot;
 unsigned int colbuf[28];
 unsigned int rowbuf[32];
-unsigned char redraw_x[6], redraw_y[6], redraw_n;
+#define REDRAW_MAX 16
+unsigned char redraw_x[REDRAW_MAX], redraw_y[REDRAW_MAX], redraw_n;
 int vram_cam_x, vram_cam_y;      /* camera the nametable currently reflects (tests read it) */
 
 /* ------------------------------------------------------------------ map lookups */
@@ -33,12 +43,16 @@ unsigned char mt_at(unsigned char cx, unsigned char cy) {
     unsigned int i = ((unsigned int)cy << 7) | cx;
     unsigned char m = world_map[i];
     if (m >= MT_SPECIAL) {
-        unsigned char hidden = (cleared[i >> 3] & bitm[i & 7]) || (m == MT_DOOR && HAS(AB_KEY));
+        unsigned char hidden = cleared[i >> 3] & bitm[i & 7];
         if (m >= MT_FIRST_ITEM) {                 /* boss drops stay hidden until the boss falls */
             unsigned char need = item_drop[m - MT_FIRST_ITEM];
             if (need && !(boss_dead & need)) hidden = 1;
         }
-        if (hidden) return zone_bg[zone_grid[(scr_row[cy] << 3) + (cx >> 4)]];
+        else if (m == MT_DOOR) hidden = HAS(AB_KEY);
+        else if (m == MT_GATE) hidden = !boss_lock;
+        else if (m == MT_FLOOD) hidden = escape_on;
+        else if (m == MT_ESCDRAFT) hidden = !escape_on;
+        if (hidden) return MT_BG0 + ((cy & 1) << 1) + (cx & 1);
     }
     return m;
 }
@@ -129,6 +143,22 @@ unsigned char prop_at(int x, int y) __naked {
 
 unsigned char solid_at(int x, int y) { unsigned char p = prop_at(x, y); return IS_SOLID(p); }
 
+/* ------------------------------------------------------------------ rooms */
+unsigned char room_at(int x, int y) {
+    unsigned char sx = (unsigned int)x >> 8, sy = 0;
+    if (sx >= GRID_W) sx = x < 0 ? 0 : GRID_W - 1;
+    if (y < 0) y = 0;
+    while (y >= 192) { y -= 192; sy++; }
+    if (sy >= GRID_H) sy = GRID_H - 1;
+    return room_grid[(sy << 3) + sx];
+}
+void set_room(unsigned char r) {
+    const Room *q = &rooms[r];
+    cur_room = r;
+    room_l = (int)q->sx << 8; room_r = room_l + ((int)q->w << 8);
+    room_t = (int)q->sy * 192; room_b = room_t + (int)q->h * 192;
+}
+
 /* ------------------------------------------------------------------ streaming */
 static unsigned int tile_entry(unsigned char tc, unsigned char tr) {
     unsigned char m = mt_at(tc >> 1, tr >> 1);
@@ -163,18 +193,16 @@ static void build_row(unsigned char r) {
 static void write_col(unsigned char c) { SMS_loadTileMapColumnatAddr(XYtoADDR(c & 31, 0), colbuf, 28); }
 static void write_row(unsigned char slot) { SMS_loadTileMap(0, slot, rowbuf, 64); }
 
-unsigned char area_of(int y) { return (unsigned int)y / AREA_PH; }
-
-/* the camera never leaves the current area, so areas never show each other */
-void clamp_cam(void) {
-    int top = (int)cur_area * AREA_PH;
-    if (cam_x < 0) cam_x = 0;
-    if (cam_x > WORLD_PW - 256) cam_x = WORLD_PW - 256;
-    if (cam_y < top) cam_y = top;
-    if (cam_y > top + AREA_PH - 192) cam_y = top + AREA_PH - 192;
+static int want_x, want_y;
+static void clamp_want(void) {
+    if (want_x < room_l) want_x = room_l;
+    if (want_x > room_r - 256) want_x = room_r - 256;
+    if (want_y < room_t) want_y = room_t;
+    if (want_y > room_b - 192) want_y = room_b - 192;
 }
 void center_camera(void) {
-    cam_x = px - 120; cam_y = py - 96; clamp_cam();
+    want_x = px - 120; want_y = py - 104; clamp_want();
+    cam_x = want_x; cam_y = want_y;
 }
 static void set_ranges(void) {
     unsigned int c = (cam_x + 8) >> 3;
@@ -201,15 +229,19 @@ void full_redraw(void) {
     SMS_setBGScrollY(vscroll);
 }
 
-/* follow the player inside a dead zone, then queue the tiles that came into view */
+/* follow the player inside a dead zone, then queue the tiles that came into
+ * view. The target is clamped to the room first and the step second, so after a
+ * room change the same code glides the view through the doorway. */
 void update_camera(void) {
-    int nx = cam_x, ny = cam_y, d, oy = cam_y;
+    int d, oy = cam_y, ox = cam_x;
     int rx = px - cam_x, ry = py - cam_y;
-    if (rx > CAM_RIGHT) nx = px - CAM_RIGHT; else if (rx < CAM_LEFT) nx = px - CAM_LEFT;
-    if (ry > CAM_BOTTOM) ny = py - CAM_BOTTOM; else if (ry < CAM_TOP) ny = py - CAM_TOP;
-    d = nx - cam_x; if (d > CAM_MAX_STEP) nx = cam_x + CAM_MAX_STEP; if (d < -CAM_MAX_STEP) nx = cam_x - CAM_MAX_STEP;
-    d = ny - cam_y; if (d > CAM_MAX_STEP) ny = cam_y + CAM_MAX_STEP; if (d < -CAM_MAX_STEP) ny = cam_y - CAM_MAX_STEP;
-    cam_x = nx; cam_y = ny; clamp_cam();
+    want_x = cam_x; want_y = cam_y;
+    if (rx > CAM_RIGHT) want_x = px - CAM_RIGHT; else if (rx < CAM_LEFT) want_x = px - CAM_LEFT;
+    if (ry > CAM_BOTTOM) want_y = py - CAM_BOTTOM; else if (ry < CAM_TOP) want_y = py - CAM_TOP;
+    clamp_want();
+    d = want_x - cam_x; if (d > CAM_MAX_STEP) d = CAM_MAX_STEP; if (d < -CAM_MAX_STEP) d = -CAM_MAX_STEP; cam_x += d;
+    d = want_y - cam_y; if (d > CAM_MAX_STEP) d = CAM_MAX_STEP; if (d < -CAM_MAX_STEP) d = -CAM_MAX_STEP; cam_y += d;
+    cam_moved = cam_x != ox || cam_y != oy;
     d = (int)vscroll + (cam_y - oy);           /* vscroll = cam_y mod 224, tracked */
     if (d < 0) d += 224; else if (d >= 224) d -= 224;
     vscroll = d;
@@ -234,72 +266,84 @@ void update_camera(void) {
 
 /* ------------------------------------------------------------------ changed cells */
 static void queue_redraw(unsigned char cx, unsigned char cy) {
-    if (redraw_n < sizeof(redraw_x)) { redraw_x[redraw_n] = cx; redraw_y[redraw_n] = cy; redraw_n++; }
+    if (redraw_n < REDRAW_MAX) { redraw_x[redraw_n] = cx; redraw_y[redraw_n] = cy; redraw_n++; }
 }
-static void flush_redraws(void) {
+static void flush_redraws(void) {              /* up to three cells per VBlank */
     unsigned char i, k;
-    for (i = 0; i < redraw_n; i++) {
-        unsigned char tc = redraw_x[i] << 1, tr = redraw_y[i] << 1;
+    for (i = 3; i && redraw_n; i--) {
+        unsigned char tc, tr;
+        redraw_n--;
+        tc = redraw_x[redraw_n] << 1; tr = redraw_y[redraw_n] << 1;
         for (k = 0; k < 4; k++) {
             unsigned char c = tc + (k & 1), r = tr + (k >> 1);
             if (c < col_lo || c > (unsigned char)(col_lo + 31) || r < row_lo || r > (unsigned char)(row_lo + 27)) continue;
             SMS_setTileatXY(c & 31, r % 28, tile_entry(c, r));
         }
     }
-    redraw_n = 0;
 }
 void set_cleared(unsigned char cx, unsigned char cy) {
     unsigned int i = ((unsigned int)cy << 7) | cx;
     cleared[i >> 3] |= bitm[i & 7];
     queue_redraw(cx, cy);
 }
+void redraw_hidden(void) {                     /* portcullises and boss drops in this room */
+    unsigned char cx, cy, x0 = (unsigned int)room_l >> 4, x1 = (unsigned int)(room_r - 1) >> 4;
+    for (cy = (unsigned int)room_t >> 4; cy < (unsigned char)((unsigned int)room_b >> 4); cy++) {
+        const unsigned char *p = &world_map[((unsigned int)cy << 7) | x0];
+        for (cx = x0; ; cx++, p++) {
+            if (*p == MT_GATE || (*p >= MT_FIRST_ITEM && item_drop[*p - MT_FIRST_ITEM])) queue_redraw(cx, cy);
+            if (cx == x1) break;
+        }
+    }
+}
 
-/* shatter the whole vertical run of a breakable block type (P_BREAK*) */
+/* shatter the whole vertical run of a breakable block type (P_BREAK*). A shutter
+ * in a doorway is two cells thick, half in each room: both halves go at once. */
 void break_column(unsigned char cx, unsigned char cy, unsigned char p) {
     while (cy > 0 && mt_prop[mt_at(cx, cy - 1)] == p) cy--;
     while (cy < WORLD_H && mt_prop[mt_at(cx, cy)] == p) {
         set_cleared(cx, cy);
         add_boom(cx << 4, cy << 4);
+        if ((cx & 15) == 15) { if (mt_prop[mt_at(cx + 1, cy)] == p) set_cleared(cx + 1, cy); }
+        else if ((cx & 15) == 0 && cx) { if (mt_prop[mt_at(cx - 1, cy)] == p) set_cleared(cx - 1, cy); }
         cy++;
     }
     sfx(SFX_BREAK);
 }
 
-/* ------------------------------------------------------------------ graphics */
-/* tiles shared by every area: specials, items, map icons, common sprites */
+/* ------------------------------------------------------------------ graphics
+ * These are called from banked page code too, so they put back whatever bank
+ * was mapped in slot 2 when they were called. */
+static void load_runs(const unsigned char *blob, const unsigned int *r) {
+    for (; r[1]; r += 3) SMS_loadTiles(blob + r[2], r[0], r[1] << 5);
+}
 void load_common_gfx(void) {
-    unsigned char i;
+    unsigned char b = SMS_getROMBank();
+    unsigned int i;
+    for (i = 0; i < (NUM_MT - NZ_META) * 4; i++) meta_tiles[NZ_META * 4 + i] = common_meta[i];
     SMS_mapROMBank(GFX_BANK);
-    for (i = 0; i < COMMON_RUNS; i++)
-        SMS_loadTiles(common_bg + common_run_off[i], common_run_slot[i], common_run_count[i] * 32);
+    load_runs(common_bg, common_runs);
     SMS_loadTiles(spr_tiles, 256, SPR_COMMON * 32);
-    SMS_mapROMBank(MAP_BANK);
+    SMS_mapROMBank(b);
 }
-/* the current area's zone tiles and enemy sprites (also restores the tiles
- * the text font overwrote while a page was shown) */
-void load_area_gfx(void) {
-    unsigned char i;
-    SMS_mapROMBank(AREA_BANK0 + cur_area);
-    for (i = area_run_first[cur_area]; i < area_run_first[cur_area + 1]; i++)
-        SMS_loadTiles(area_bg[cur_area] + area_run_off[i], area_run_slot[i], area_run_count[i] * 32);
-    SMS_loadTiles(area_spr[cur_area], 256 + SPR_COMMON, area_spr_count[cur_area] * 32);
-    SMS_mapROMBank(MAP_BANK);
+void load_zone(void) {
+    unsigned char b = SMS_getROMBank(), i;
+    unsigned int k;
+    const ZoneHeader *z = (const ZoneHeader *)0x8000;       /* every zone bank starts with one */
+    SMS_mapROMBank(ZONE_BANK0 + cur_zone);
+    load_runs(z->bg, z->runs);
+    SMS_loadTiles(z->spr, 256 + SPR_COMMON, (unsigned int)z->spr_n << 5);
+    for (k = 0; k < NZ_META * 4; k++) meta_tiles[k] = z->meta[k];
+    for (i = 0; i < NUM_FRAMES; i++) frame_tile[i] = z->frames[i];
+    for (i = 0; i < 16; i++) zone_palette[i] = z->pal[i];
+    SMS_mapROMBank(b);
 }
-
-/* ------------------------------------------------------------------ elevators */
-/* ride from pad `pad` (index in elev_x/elev_y) to its partner in the other area */
-void ride_elevator(unsigned char pad) {
-    unsigned char to = elev_partner[pad];
-    unsigned char n;
-    sfx(SFX_SAVE);
-    for (n = 0; n < 20; n++) frame_tick();           /* a short "ride" pause */
-    px = elev_x[to] << 4; py = (elev_y[to] - 1) << 4; pxf = pyf = 0;
-    pvx = pvy = 0; climbing = sliding = kick_t = dash_t = 0;
-    cur_area = area_of(py);
-    reset_actors();
-    center_camera();
-    on_save = 1;
-    back_to_play();                                   /* reloads the area's graphics */
+void load_title_gfx(void) {                     /* overwrites tiles 96..447 */
+    unsigned char b = SMS_getROMBank();
+    SMS_mapROMBank(TITLE_BANK);
+    SMS_loadTiles(title_bg, TITLE_TILE0, TITLE_TILES * 32);
+    SMS_loadTileMap(0, 0, title_nt, 32 * 24 * 2);
+    SMS_mapROMBank(b);
 }
 
 /* VBlank part: scroll registers, then the queued column/row/cells */
@@ -316,16 +360,10 @@ void stream_vblank(void) {
     vram_cam_x = cam_x; vram_cam_y = cam_y;
 }
 
-/* pause-map fog of war: mark every 64x64 region on screen (every 8 frames) */
+/* pause-map fog of war: the screen Wick is standing in */
 void mark_explored(void) {
-    if ((frame_ct & 7) == 0) {
-        unsigned char rx0 = (unsigned int)cam_x >> 6, rx1 = (unsigned int)(cam_x + 255) >> 6;
-        unsigned char ry0 = (unsigned int)cam_y >> 6, ry1 = (unsigned int)(cam_y + 191) >> 6;
-        unsigned char rx, ry;
-        for (ry = ry0; ry <= ry1; ry++)
-            for (rx = rx0; rx <= rx1; rx++) {
-                unsigned int r = ((unsigned int)ry << 5) | rx;
-                explored[r >> 3] |= bitm[r & 7];
-            }
-    }
+    unsigned char s = 0; int y = py + 8;
+    while (y >= 192) { y -= 192; s += GRID_W; }
+    s += (unsigned int)(px + 8) >> 8;
+    explored[s >> 3] |= bitm[s & 7];
 }

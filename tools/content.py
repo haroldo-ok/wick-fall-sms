@@ -14,98 +14,96 @@ Rules
 """
 
 # =========================================================================== weapons
-# Button 1 fires the current weapon; DOWN + 1 switches to the next one you own;
-# hold UP to fire straight up.
-#   pattern  straight | spread (3 shots in a fan) | missile (speeds up) | wave (snakes)
-#   speed    px/frame        life   frames a shot lives      dmg   damage per hit
-#   cooldown frames between shots     max   shots of this weapon on screen at once
-#   pierce   passes through enemies   walls passes through walls (and can't break blocks)
-#   breaks   block letters it shatters: B blue, R red, G green (see world.py)
-#   sprites  (right, left, up) sprite names from tools/art_sprites.py
+# Button 1 fires; DOWN + 1 switches to the next weapon you own; UP fires upward,
+# UP with LEFT/RIGHT fires diagonally.
+#   pattern  straight | spread (3 in a fan) | missile (speeds up) | wave (snakes)
+#            | bomb (dropped in Ember Form only; never in the weapon cycle)
+#   speed px/frame   life frames   dmg per hit   cooldown frames   max on screen
+#   pierce  passes through enemies     walls  passes through walls
+#   breaks  block letters it shatters (world.py)     ammo  squibs used per shot
+#   sprites (right, left, up, up-right, up-left)
 WEAPONS = [
-    dict(id='BLASTER', name='BLASTER', pattern='straight', speed=5, life=40, dmg=1, cooldown=6,  max=3,
-         pierce=False, walls=False, breaks='B',   sprites=('BULLET', 'BULLET', 'BULLET'), sfx='SHOOT'),
-    dict(id='SPREAD',  name='SPREAD',  pattern='spread',   speed=4, life=26, dmg=1, cooldown=14, max=6,
-         pierce=False, walls=False, breaks='B',   sprites=('SPREAD', 'SPREAD', 'SPREAD'), sfx='SHOOT'),
-    dict(id='PLASMA',  name='PLASMA',  pattern='straight', speed=6, life=34, dmg=2, cooldown=8,  max=3,
-         pierce=True,  walls=False, breaks='BR',  sprites=('PLASMA', 'PLASMA', 'PLASMA_V'), sfx='ZAP'),
-    dict(id='MISSILE', name='MISSILE', pattern='missile',  speed=6, life=60, dmg=5, cooldown=28, max=1,
-         pierce=False, walls=False, breaks='BRG', sprites=('MISSILE_R', 'MISSILE_L', 'MISSILE_U'), sfx='BOOM'),
-    dict(id='WAVE',    name='WAVE',    pattern='wave',     speed=4, life=48, dmg=2, cooldown=10, max=3,
-         pierce=True,  walls=True,  breaks='',    sprites=('WAVE', 'WAVE', 'WAVE'), sfx='ZAP'),
+    dict(id='SPARK',  name='SPARK',  pattern='straight', speed=5, life=40, dmg=2, cooldown=7, max=3,
+         pierce=False, walls=False, breaks='B',   sprites=('SPARK',) * 5, sfx='SHOOT', ammo=0),
+    dict(id='FAN',    name='FAN WICK', pattern='spread', speed=4, life=22, dmg=2, cooldown=15, max=6,
+         pierce=False, walls=False, breaks='B',   sprites=('FAN',) * 5, sfx='SHOOT', ammo=0),
+    dict(id='LANCE',  name='ARC LANCE', pattern='straight', speed=7, life=30, dmg=4, cooldown=10, max=3,
+         pierce=True,  walls=False, breaks='BR',  sprites=('LANCE', 'LANCE', 'LANCE_V', 'LANCE_R', 'LANCE_L'), sfx='ZAP', ammo=0),
+    dict(id='SQUIB',  name='SQUIBS', pattern='missile',  speed=6, life=60, dmg=10, cooldown=24, max=2,
+         pierce=False, walls=False, breaks='BG',  sprites=('SQUIB_R', 'SQUIB_L', 'SQUIB_U', 'SQUIB_R', 'SQUIB_L'), sfx='BREAK', ammo=1),
+    dict(id='GHOST',  name='GHOSTLIGHT', pattern='wave', speed=4, life=48, dmg=5, cooldown=11, max=3,
+         pierce=True,  walls=True,  breaks='',    sprites=('GHOST',) * 5, sfx='ZAP', ammo=0),
+    dict(id='CINDER', name='CINDERS', pattern='bomb',    speed=0, life=45, dmg=6, cooldown=14, max=2,
+         pierce=True,  walls=True,  breaks='BC',  sprites=('CINDER',) * 5, sfx='HIT', ammo=0),
 ]
+START_WEAPON = 'SPARK'
 
 # =========================================================================== abilities
-# Movement upgrades. The engine knows what each one does (src/player.c); their
-# numbers are in src/config.h. `key` opens the Core doors (D).
-ABILITIES = ['boots', 'claws', 'dash', 'glider', 'hijump', 'heat', 'key']
+ABILITIES = ['ember', 'puff', 'hooks', 'dash', 'coil', 'spring', 'oilskin', 'key']
 
 # =========================================================================== items
-# char    letter that places it in tools/world.py
-# effect  ('weapon', id) | ('ability', name) | ('tank', +max energy) | ('win',)
+# effect  ('weapon', id) | ('ability', name) | ('tank', +max energy) | ('ammo', +max squibs) | ('win',)
 # drop    boss id: the item stays hidden until that boss is beaten
-# The item screen shows `name` and the two text lines (max 30 characters each).
 ITEMS = [
-    dict(char='g', id='GUN',     name='BLASTER',      effect=('weapon', 'BLASTER'),
-         text=('FIRE WITH BUTTON 1.', 'SHATTERS BLUE CRACKED BLOCKS.')),
-    dict(char='b', id='BOOTS',   name='JET BOOTS',    effect=('ability', 'boots'),
+    dict(char='1', id='EMBER',   name='EMBER FORM',   effect=('ability', 'ember'),
+         text=('DOWN: SHRINK TO A LIVE COAL.', 'UP: STAND. DRAFTS LIFT YOU.')),
+    dict(char='2', id='SQUIB',   name='SQUIBS',       effect=('weapon', 'SQUIB'),
+         text=('FEW BUT FIERCE. DOWN+1 SWAPS.', 'BLASTS GREEN COPPER PLATES.')),
+    dict(char='3', id='CINDER',  name='CINDERS',      effect=('weapon', 'CINDER'),
+         text=('PRESS 1 AS AN EMBER TO DROP.', 'CRUMBLES GREY CLINKER.')),
+    dict(char='4', id='PUFF',    name='PUFF VALVE',   effect=('ability', 'puff'), drop='BELLJAW',
          text=('PRESS 2 IN MIDAIR', 'FOR A SECOND JUMP.')),
-    dict(char='w', id='CLAWS',   name='GRIP CLAWS',   effect=('ability', 'claws'),
-         text=('HOLD TOWARD A WALL TO SLIDE,', 'THEN PRESS 2 TO WALL JUMP.')),
-    dict(char='p', id='PLASMA',  name='PLASMA BEAM',  effect=('weapon', 'PLASMA'), drop='CRAB',
-         text=('PIERCES FOES. DOUBLE DAMAGE.', 'DOWN+1 SWITCHES WEAPONS.')),
-    dict(char='s', id='SPREAD',  name='SPREAD GUN',   effect=('weapon', 'SPREAD'),
-         text=('THREE SHOTS IN A FAN.', 'HOLD UP TO FIRE UPWARD.')),
-    dict(char='a', id='DASH',    name='DASH BOOTS',   effect=('ability', 'dash'),
-         text=('TAP A DIRECTION TWICE TO DASH.', 'DASH THROUGH YELLOW BLOCKS.')),
-    dict(char='l', id='GLIDER',  name='GLIDER CAPE',  effect=('ability', 'glider'),
-         text=('HOLD 2 WHILE FALLING', 'TO GLIDE ACROSS CHASMS.')),
-    dict(char='m', id='MISSILE', name='MISSILES',     effect=('weapon', 'MISSILE'), drop='QUEEN',
-         text=('SLOW TO FIRE, HEAVY DAMAGE.', 'BLASTS GREEN BLOCKS.')),
-    dict(char='u', id='HIJUMP',  name='HI-JUMP COIL', effect=('ability', 'hijump'),
-         text=('ALL YOUR JUMPS', 'GO MUCH HIGHER.')),
-    dict(char='h', id='HEAT',    name='HEAT SUIT',    effect=('ability', 'heat'), drop='GOLEM',
-         text=('LAVA CAN NO LONGER', 'HURT YOU.')),
-    dict(char='k', id='KEY',     name='CORE KEY',     effect=('ability', 'key'),
-         text=('IT OPENS THE CORE DOORS', 'GUARDED BY THE WARDEN.')),
-    dict(char='v', id='WAVE',    name='WAVE BEAM',    effect=('weapon', 'WAVE'), drop='EYE',
-         text=('PASSES THROUGH WALLS.', 'THE CORE HEART FEARS IT.')),
-    dict(char='e', id='TANK',    name='ENERGY TANK',  effect=('tank', 2),
-         text=('MAXIMUM ENERGY +2.', 'ENERGY FULLY RESTORED.')),
-    # the Core ends the game; it appears once the final boss falls (no item screen)
-    dict(char='O', id='CORE',    name='THE CORE',     effect=('win',), drop='HEART', text=('', '')),
+    dict(char='5', id='FAN',     name='FAN WICK',     effect=('weapon', 'FAN'),
+         text=('THREE SPARKS AT ONCE.', 'DOWN+1 SWITCHES WEAPONS.')),
+    dict(char='6', id='HOOKS',   name='SOOT HOOKS',   effect=('ability', 'hooks'),
+         text=('HOLD TOWARD A WALL TO CLING,', 'THEN PRESS 2 TO KICK OFF.')),
+    dict(char='7', id='COIL',    name='KINDLE COIL',  effect=('ability', 'coil'),
+         text=('HOLD 1 UNTIL YOU GLOW,', 'LET GO FOR A BLAZING SHOT.')),
+    dict(char='8', id='DASH',    name='FLINT DASH',   effect=('ability', 'dash'), drop='MOTHWIDOW',
+         text=('TAP A DIRECTION TWICE.', 'SMASHES YELLOW FLINT.')),
+    dict(char='9', id='SPRING',  name='MAINSPRING',   effect=('ability', 'spring'),
+         text=('FRESHLY WOUND:', 'EVERY JUMP GOES HIGHER.')),
+    dict(char='0', id='OILSKIN', name='OILSKIN',      effect=('ability', 'oilskin'), drop='DIVER',
+         text=('WATER CANNOT QUENCH YOU,', 'NOT EVEN BLACK WATER.')),
+    dict(char='A', id='LANCE',   name='ARC LANCE',    effect=('weapon', 'LANCE'),
+         text=('PIERCES EVERYTHING ALIVE.', 'MELTS RED SEALING WAX.')),
+    dict(char='!', id='KEY',     name='HEARTH KEY',   effect=('ability', 'key'),
+         text=('THE LAST DOOR IS AT', 'THE FOOT OF THE FLUE.')),
+    dict(char='*', id='GHOST',   name='GHOSTLIGHT',   effect=('weapon', 'GHOST'), drop='SMELTER',
+         text=('DRIFTS THROUGH WALLS.', 'THE DARK CANNOT SNUFF IT.')),
+    dict(char='k', id='TANK',    name='ENERGY FLASK', effect=('tank', 10),
+         text=('MAXIMUM ENERGY +10.', 'ENERGY FULLY RESTORED.')),
+    dict(char='q', id='PACK',    name='SQUIB SATCHEL', effect=('ammo', 5),
+         text=('CARRY 5 MORE SQUIBS.', '')),
+    # relighting the Hearth starts the escape
+    dict(char='@', id='HEARTH',  name='THE HEARTH BURNS!', effect=('win',), drop='SNUFFER',
+         text=('THE DEEP ICE IS THAWING.', 'RIDE THE DRAFTS UP THE FLUE!')),
 ]
 
 # =========================================================================== enemies
 # Each enemy combines a MOVE and an ATTACK, tuned by numbers. No C needed.
 #
 # MOVES      param meaning
-#   still    -                        never moves
+#   still    -                        never moves (drops to the floor)
 #   walk     hop period (0 = no hops) walks, turns at walls and ledges; may hop
-#   fly      sight range (px)         drifts toward the player when close
+#   fly      sight range (px)         drifts toward the player when close; stops at walls
 #   patrol   distance (px)            flies back and forth around home, bobbing
 #   hop      wait (frames)            waits, then leaps toward the player
 #   sine     height (px)              floats up and down, drifting at the player
 #   charge   sight range (px)         rests until the player is level, then rushes
 #   orbit    width (px)               loops a figure of eight around home (bosses)
-# speed: 1/8 px per frame (walk 4 = half a pixel a frame). Walkers fall off ledges.
+#   dive     sight range (px)         hangs from above, drops on the player, winds back up
+#   cling    -                        crawls all the way around floors, walls and ceilings
+# speed: 1/8 px per frame (walk 4 = half a pixel a frame).
 #
 # ATTACKS    (every `period` frames, if the player is within `range` px; 0 = any)
-#   none | aimed (at the player) | forward (horizontal toward the player)
-#   forward3 (forward + two angled) | spread3 (aimed + two angled) | down (drops)
-#   ring (8 directions) | both (left and right) | summon (`summon` = enemy id)
+#   none | aimed | forward | forward3 | spread3 | down | ring (8 ways) | both | summon
 # shot: shot speed 1-3 px/frame.   shot_dmg: energy a shot takes.
 #
-# Common fields
-#   char hp dmg (touch damage) hitbox (x, y, w, h) frames (A, B) anim (frame A when
-#   (timer >> anim) & 1; 'state' = while hopping/charging) size 16 or 32
-#
-# Bosses (size 32, listed last) also have:
-#   art      32x32 sprite set in art_sprites.py      phases  list of behaviours; a
-#   phase is used while boss energy <= its `hp` (first phase hp = full energy)
-#   weak_to  weapon ids that can hurt it (default: all)
+# Bosses (size 32, listed last): art, phases (used while boss energy <= its hp),
+# weak_to (weapon ids that can hurt it; default all).
 def enemy(id, char, hp, dmg, hitbox, frames, anim=3, move='still', speed=0, param=0,
-          attack='none', period=0, range=0, shot=2, shot_dmg=2, summon=None):
+          attack='none', period=0, range=0, shot=2, shot_dmg=5, summon=None):
     return dict(id=id, char=char, hp=hp, dmg=dmg, hitbox=hitbox, frames=frames, anim=anim, size=16,
                 phases=[dict(hp=hp, move=move, speed=speed, param=param, attack=attack, period=period,
                              range=range, shot=shot, shot_dmg=shot_dmg, summon=summon)])
@@ -113,74 +111,85 @@ def enemy(id, char, hp, dmg, hitbox, frames, anim=3, move='still', speed=0, para
 def boss(id, char, hp, dmg, hitbox, art, phases, weak_to=None):
     full = []
     for p in phases:
-        q = dict(move='still', speed=0, param=0, attack='none', period=0, range=0, shot=2, shot_dmg=3, summon=None)
+        q = dict(move='still', speed=0, param=0, attack='none', period=0, range=0, shot=2, shot_dmg=8, summon=None)
         q.update(p); full.append(q)
-    return dict(id=id, char=char, hp=hp, dmg=dmg, hitbox=hitbox, art=art, anim=3, size=32,
+    return dict(id=id, char=char, hp=hp, dmg=dmg, hitbox=hitbox, art=art, anim=4, size=32,
                 phases=full, weak_to=weak_to)
 
 ENEMIES = [
-    # ---- upper world
-    enemy('CRAWL',  'c', hp=2, dmg=2, hitbox=(1, 5, 14, 11), frames=('CRAWL1', 'CRAWL2'), move='walk', speed=4),
-    enemy('BAT',    'f', hp=1, dmg=1, hitbox=(2, 2, 12, 9),  frames=('BAT1', 'BAT2'), anim=2, move='fly', speed=6, param=100),
-    enemy('TURRET', 't', hp=3, dmg=2, hitbox=(1, 5, 14, 11), frames=('TURRET', 'TURRET'),
-          attack='aimed', period=128, range=150),
-    enemy('HOP',    'j', hp=3, dmg=2, hitbox=(1, 6, 14, 10), frames=('HOP2', 'HOP1'), anim='state',
-          move='hop', speed=8, param=60),
-    enemy('DRONE',  'd', hp=2, dmg=2, hitbox=(2, 3, 12, 10), frames=('DRONE1', 'DRONE2'), anim=2,
-          move='patrol', speed=8, param=80, attack='down', period=64, range=40),
-    # ---- lower world
-    enemy('SPITTER', 'q', hp=3, dmg=2, hitbox=(2, 4, 12, 12), frames=('SPIT1', 'SPIT2'), anim=4,
-          attack='spread3', period=96, range=140),
-    enemy('JELLY',  'i', hp=2, dmg=2, hitbox=(2, 2, 12, 12), frames=('JELLY1', 'JELLY2'), anim=3,
-          move='sine', speed=3, param=24, attack='ring', period=150, range=110, shot=1),
-    enemy('KNIGHT', 'n', hp=6, dmg=3, hitbox=(2, 1, 12, 15), frames=('KNIGHT2', 'KNIGHT1'), anim='state',
-          move='charge', speed=28, param=120),
-    enemy('WISP',   'o', hp=2, dmg=2, hitbox=(3, 3, 10, 10), frames=('WISP1', 'WISP2'), anim=2,
-          move='fly', speed=10, param=140, attack='aimed', period=110, range=120, shot=3),
+    enemy('TICK',   'c', hp=4, dmg=5, hitbox=(1, 4, 14, 12), frames=('TICK1', 'TICK2'), move='walk', speed=5),
+    enemy('MOTH',   'f', hp=2, dmg=4, hitbox=(2, 2, 12, 10), frames=('MOTH1', 'MOTH2'), move='fly', speed=6, param=96),
+    enemy('VALVE',  'v', hp=8, dmg=5, hitbox=(2, 2, 12, 14), frames=('VALVE1', 'VALVE2'), anim=5,
+          attack='aimed', period=120, range=140),
+    enemy('SPRING', 'j', hp=6, dmg=6, hitbox=(2, 3, 12, 13), frames=('SPRING2', 'SPRING1'), anim='state',
+          move='hop', speed=9, param=50),
+    enemy('KEYFLY', 'd', hp=4, dmg=5, hitbox=(2, 3, 12, 11), frames=('KEYFLY1', 'KEYFLY2'), anim=2,
+          move='patrol', speed=8, param=56, attack='down', period=70, range=80),
+    enemy('THORN',  'g', hp=8, dmg=6, hitbox=(2, 3, 12, 13), frames=('THORN1', 'THORN2'), anim=4,
+          attack='spread3', period=110, range=130),
+    enemy('PUFFER', 'i', hp=6, dmg=6, hitbox=(2, 2, 12, 11), frames=('PUFFER1', 'PUFFER2'), anim=4,
+          move='sine', speed=3, param=20, attack='ring', period=160, range=110, shot=1),
+    enemy('RAM',    'm', hp=14, dmg=10, hitbox=(2, 2, 12, 14), frames=('RAM2', 'RAM1'), anim='state',
+          move='charge', speed=24, param=112, shot_dmg=8),
+    enemy('GLOOM',  'z', hp=8, dmg=8, hitbox=(3, 3, 10, 11), frames=('GLOOM1', 'GLOOM2'), anim=3,
+          move='fly', speed=6, param=130, attack='aimed', period=120, range=120, shot=2, shot_dmg=7),
+    enemy('HOOK',   'h', hp=6, dmg=8, hitbox=(3, 1, 10, 14), frames=('HOOK2', 'HOOK1'), anim='state',
+          move='dive', speed=24, param=28),
+    enemy('COG',    'o', hp=8, dmg=7, hitbox=(2, 2, 12, 12), frames=('COG1', 'COG2'), anim=2, move='cling', speed=7),
     # ---- bosses (keep last)
-    boss('CRAB',  'M', hp=24, dmg=3, hitbox=(3, 3, 26, 29), art='CRAB', phases=[
-        dict(hp=24, move='walk', speed=8, param=150, attack='forward',  period=70, shot=2),
-        dict(hp=12, move='walk', speed=10, param=120, attack='forward3', period=40, shot=2)]),
-    boss('EYE',   'Z', hp=40, dmg=3, hitbox=(4, 4, 24, 24), art='EYE', phases=[
-        dict(hp=40, move='orbit', speed=4, param=80, attack='aimed',   period=54),
-        dict(hp=26, move='orbit', speed=8, param=80, attack='spread3', period=54),
-        dict(hp=12, move='orbit', speed=8, param=80, attack='ring',    period=36)]),
-    boss('QUEEN', 'Q', hp=36, dmg=3, hitbox=(3, 4, 26, 24), art='QUEEN', phases=[
-        dict(hp=36, move='fly', speed=5, param=255, attack='summon', period=120, summon='BAT'),
-        dict(hp=18, move='fly', speed=8, param=255, attack='spread3', period=50, shot=2)]),
-    boss('GOLEM', 'K', hp=48, dmg=4, hitbox=(2, 2, 28, 30), art='GOLEM', phases=[
-        dict(hp=48, move='charge', speed=24, param=255, attack='both',  period=90, shot=2),
-        dict(hp=24, move='walk',   speed=12, param=70,  attack='ring',  period=60, shot=2)]),
-    boss('HEART', 'X', hp=60, dmg=4, hitbox=(4, 4, 24, 24), art='HEART', weak_to=['WAVE'], phases=[
-        dict(hp=60, move='orbit', speed=4, param=56, attack='ring',    period=90, shot=1),
-        dict(hp=40, move='orbit', speed=6, param=72, attack='summon',  period=100, summon='WISP'),
-        dict(hp=20, move='orbit', speed=10, param=88, attack='spread3', period=30, shot=3)]),
+    boss('BELLJAW',   'M', hp=50, dmg=10, hitbox=(3, 4, 26, 28), art='BELLJAW', phases=[
+        dict(hp=50, move='hop', speed=10, param=50, attack='both', period=90),
+        dict(hp=24, move='hop', speed=13, param=28, attack='ring', period=80, shot=1)]),
+    boss('MOTHWIDOW', 'Q', hp=70, dmg=10, hitbox=(5, 4, 22, 22), art='MOTHWIDOW', phases=[
+        dict(hp=70, move='orbit', speed=5, param=64, attack='summon', period=130, summon='MOTH'),
+        dict(hp=45, move='orbit', speed=7, param=64, attack='spread3', period=70),
+        dict(hp=20, move='fly', speed=7, param=255, attack='ring', period=80, shot=1)]),
+    boss('DIVER',     'L', hp=90, dmg=12, hitbox=(4, 2, 24, 26), art='DIVER', phases=[
+        dict(hp=90, move='orbit', speed=5, param=90, attack='aimed', period=50),
+        dict(hp=55, move='fly', speed=6, param=255, attack='down', period=30, shot=2),
+        dict(hp=28, move='orbit', speed=9, param=96, attack='ring', period=60)]),
+    boss('SMELTER',   'Z', hp=120, dmg=15, hitbox=(3, 5, 26, 27), art='SMELTER', phases=[
+        dict(hp=120, move='walk', speed=9, param=110, attack='forward3', period=80, shot=2, shot_dmg=10),
+        dict(hp=70, move='charge', speed=26, param=255, attack='both', period=70, shot=2, shot_dmg=10),
+        dict(hp=35, move='hop', speed=14, param=24, attack='ring', period=70, shot=2, shot_dmg=10)]),
+    boss('SNUFFER',   'N', hp=150, dmg=15, hitbox=(5, 4, 22, 24), art='SNUFFER', weak_to=['GHOST', 'SQUIB'], phases=[
+        dict(hp=150, move='orbit', speed=5, param=80, attack='aimed', period=40, shot=2, shot_dmg=10),
+        dict(hp=95, move='orbit', speed=7, param=100, attack='summon', period=110, summon='GLOOM'),
+        dict(hp=50, move='fly', speed=9, param=255, attack='ring', period=64, shot=2, shot_dmg=10)]),
 ]
 
-# =========================================================================== text
-# (column, row, text) on a 32 x 24 character screen
-TITLE_TEXT = [
-    (10, 4, 'H O L L O W'),
-    (12, 6, 'C O R E'),
-    (4, 15, '2 JUMP   1 FIRE   UP+1 AIM'),
-    (4, 16, 'DOWN+1 WEAPON   PAUSE MAP'),
-    (9, 19, 'PRESS 1 OR 2'),
+# =========================================================================== text (column, row, text)
+STORY_TEXT = [
+    (3, 3, 'UNDER THE CITY OF CINDERMOOR'),
+    (3, 4, 'THE GREAT HEARTH HAS DIED.'),
+    (3, 6, 'FROST CREEPS UP THE CHIMNEYS.'),
+    (3, 7, 'SOMETHING BELOW IS PUTTING'),
+    (3, 8, 'OUT THE LIGHTS, ONE BY ONE.'),
+    (3, 11, 'YOU ARE WICK, LAST OF THE'),
+    (3, 12, 'CLOCKWORK LAMPLIGHTERS.'),
+    (3, 14, 'CLIMB DOWN THE GREAT FLUE.'),
+    (3, 15, 'LIGHT THE HEARTH. COME HOME.'),
 ]
 ENDING_TEXT = [
-    (8, 8, 'MISSION COMPLETE'),
-    (3, 10, 'THE CORE HEART IS STILLED'),
-    (3, 11, 'AND THE CORE IS RECLAIMED.'),
+    (5, 6, 'CINDERMOOR GLOWS AGAIN'),
+    (3, 8, 'WARM AIR SIGHS UP THE FLUE,'),
+    (3, 9, 'AND ALONG LAMPLIGHT ROW THE'),
+    (3, 10, 'LAMPS COME ON, ONE BY ONE.'),
 ]
-ENDING_PERFECT = 'PERFECT EXPLORER!'      # shown instead of "PRESS 1 OR 2" at 100%
+ENDING_PERFECT = 'NOT ONE SPARK MISSED!'
 
 
 # =========================================================================== emit
-MOVES = ['still', 'walk', 'fly', 'patrol', 'hop', 'sine', 'charge', 'orbit']
+MOVES = ['still', 'walk', 'fly', 'patrol', 'hop', 'sine', 'charge', 'orbit', 'dive', 'cling']
 ATTACKS = ['none', 'aimed', 'forward', 'forward3', 'spread3', 'down', 'ring', 'both', 'summon']
-PATTERNS = ['straight', 'spread', 'missile', 'wave']
-SFX = ['NONE', 'JUMP', 'SHOOT', 'HIT', 'HURT', 'PICKUP', 'BREAK', 'BOOM', 'SAVE', 'ZAP']
-BLOCKS = 'BRGY'           # breakable block letters -> bit 0..3
-EFFECTS = ['weapon', 'ability', 'tank', 'win']
+PATTERNS = ['straight', 'spread', 'missile', 'wave', 'bomb']
+SFX = ['NONE', 'JUMP', 'SHOOT', 'HIT', 'HURT', 'PICKUP', 'BREAK', 'BOOM', 'SAVE', 'ZAP', 'DOOR']
+BLOCKS = 'BRGYC'          # breakable block letters -> bit 0..4
+EFFECTS = ['weapon', 'ability', 'tank', 'ammo', 'win']
+
+
+FRAMES = sorted({f for e in ENEMIES if e['size'] == 16 for f in e['frames']})
+FRAME_NO = {f: i for i, f in enumerate(FRAMES)}
 
 
 def _cstr(s):
@@ -237,7 +246,7 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
          'enum { E_NONE, ' + ', '.join('E_' + i for i in ids) + ', E_COUNT };',
          f'#define E_FIRST_BOSS E_{bosses[0]["id"]}',
          '#define IS_BOSS(t) ((t) >= E_FIRST_BOSS)',
-         f'#define NUM_BOSSES {len(bosses)}',
+         f'#define NUM_BOSSES {len(bosses)}', f'#define NUM_FRAMES {len(FRAMES)}',
          '#define ANIM_STATE 0xFF',
          'enum { ' + ', '.join('MV_' + m.upper() for m in MOVES) + ' };',
          'enum { ' + ', '.join('AT_' + a.upper() for a in ATTACKS) + ' };',
@@ -250,7 +259,7 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
          '    unsigned char hp, dmg;          /* hit points (boss: boss energy), touch damage */',
          '    unsigned char hx, hy, hw, hh;   /* touch hitbox inside the sprite */',
          '    unsigned char size;             /* 16 or 32 pixels */',
-         '    unsigned char frame_a, frame_b; /* sprite tiles */',
+         '    unsigned char frame_a, frame_b; /* 16 px: index in frame_tile[]; bosses: sprite tile */',
          '    unsigned char anim;             /* frame A when (t >> anim) & 1; ANIM_STATE: when st != 0 */',
          '    unsigned char boss_tiles;       /* bosses: offset of their art in boss_tiles[] */',
          '    unsigned char boss_bit;         /* bosses: bit in boss_dead (0 = not a boss) */',
@@ -260,17 +269,16 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
          'extern const EnemyDef enemy_defs[E_COUNT];',
          'extern const Phase phases[];', '',
          '/* ---- weapons */',
-         f'#define NUM_WEAPONS {len(WEAPONS)}',
+         f'#define NUM_WEAPONS {len(WEAPONS)}', f'#define START_WEAPONS {1 << wid[START_WEAPON]}',
          ''.join(f'#define W_{w["id"]} {i}\n' for i, w in enumerate(WEAPONS)).rstrip(),
          'enum { ' + ', '.join('PAT_' + p.upper() for p in PATTERNS) + ' };',
          ''.join(f'#define BRK_{b} {1 << i}\n' for i, b in enumerate(BLOCKS)).rstrip(),
          'typedef struct {',
          '    unsigned char pattern, speed, life, dmg, cooldown, max;',
          '    unsigned char pierce, walls, breaks;     /* breaks: BRK_* bits */',
-         '    unsigned char spr_r, spr_l, spr_u, sfx;',
+         '    unsigned char spr_r, spr_l, spr_u, spr_ur, spr_ul, sfx, ammo;',
          '} WeaponDef;',
-         'extern const WeaponDef weapon_defs[NUM_WEAPONS];',
-         'extern const char *const weapon_name[NUM_WEAPONS];', '',
+         'extern const WeaponDef weapon_defs[NUM_WEAPONS];', '',
          '/* ---- abilities (bits in `abilities`) */',
          ''.join(f'#define AB_{a.upper()} {1 << i}\n' for i, a in enumerate(ABILITIES)).rstrip(), '',
          '/* ---- items: metatile MT_FIRST_ITEM + index */',
@@ -283,9 +291,9 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
          'extern const char *const item_line1[NUM_ITEM_KINDS];',
          'extern const char *const item_line2[NUM_ITEM_KINDS];', '',
          'typedef struct { unsigned char x, y; const char *s; } TextLine;',
-         f'#define TITLE_LINES {len(TITLE_TEXT)}',
+         f'#define STORY_LINES {len(STORY_TEXT)}',
          f'#define ENDING_LINES {len(ENDING_TEXT)}',
-         'extern const TextLine title_text[TITLE_LINES];',
+         'extern const TextLine story_text[STORY_LINES];',
          'extern const TextLine ending_text[ENDING_LINES];',
          'extern const char ending_perfect[];', '',
          '#endif', '']
@@ -299,7 +307,7 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
             base = sprite_ids['BOSS']
             fa, fb, bt = base + 16, base, boss_offsets[e['art']]
         else:
-            fa, fb, bt = sprite_ids[e['frames'][0]], sprite_ids[e['frames'][1]], 0
+            fa, fb, bt = FRAME_NO[e['frames'][0]], FRAME_NO[e['frames'][1]], 0
         anim = 'ANIM_STATE' if e['anim'] == 'state' else str(e['anim'])
         weak = 0xFF if not e.get('weak_to') else sum(1 << wid[w] for w in e['weak_to'])
         hx, hy, hw, hh = e['hitbox']
@@ -315,29 +323,31 @@ def emit(sprite_ids, boss_offsets, total_items, item_mt):
     c += ['};', '', 'const WeaponDef weapon_defs[NUM_WEAPONS] = {']
     for w in WEAPONS:
         brk = ' | '.join(f'BRK_{b}' for b in w['breaks']) or '0'
-        r, l, u = (sprite_ids[s] for s in w['sprites'])
+        spr = ', '.join(str(sprite_ids[s]) for s in w['sprites'])
         c.append(f'    {{ PAT_{w["pattern"].upper()}, {w["speed"]}, {w["life"]}, {w["dmg"]}, {w["cooldown"]}, '
-                 f'{w["max"]}, {int(w["pierce"])}, {int(w["walls"])}, {brk}, {r}, {l}, {u}, '
-                 f'{SFX.index(w["sfx"])} }},   /* {w["id"]} */')
-    c += ['};', 'const char *const weapon_name[NUM_WEAPONS] = { ' + ', '.join(_cstr(w['name']) for w in WEAPONS) + ' };', '']
+                 f'{w["max"]}, {int(w["pierce"])}, {int(w["walls"])}, {brk}, {spr}, '
+                 f'{SFX.index(w["sfx"])}, {w["ammo"]} }},   /* {w["id"]} */')
+    c += ['};', '']
     eff, arg, drop = [], [], []
     for it in ITEMS:
         e = it['effect']
         eff.append('FX_' + e[0].upper())
         arg.append(str(wid[e[1]] if e[0] == 'weapon' else (1 << ABILITIES.index(e[1])) if e[0] == 'ability'
-                       else e[1] if e[0] == 'tank' else 0))
+                       else e[1] if e[0] in ('tank', 'ammo') else 0))
         drop.append(str(boss_bit[it['drop']] if it.get('drop') else 0))
     c.append('const unsigned char item_effect[NUM_ITEM_KINDS] = { ' + ', '.join(eff) + ' };')
     c.append('const unsigned char item_arg[NUM_ITEM_KINDS] = { ' + ', '.join(arg) + ' };')
     c.append('const unsigned char item_drop[NUM_ITEM_KINDS] = { ' + ', '.join(drop) + ' };')
+    t = ['/* generated by tools/content.py: text used by the banked pages (screens.c) */', '#include "content.h"', '']
+    cc, c = c, t
     for arr, key in (('item_name', None), ('item_line1', 0), ('item_line2', 1)):
         vals = [it['name'] if key is None else it['text'][key] for it in ITEMS]
         c.append(f'const char *const {arr}[NUM_ITEM_KINDS] = {{ ' + ', '.join(_cstr(v) for v in vals) + ' };')
     c.append('')
-    for arr, lines in (('title_text', TITLE_TEXT), ('ending_text', ENDING_TEXT)):
+    for arr, lines in (('story_text', STORY_TEXT), ('ending_text', ENDING_TEXT)):
         c.append(f'const TextLine {arr}[{len(lines)}] = {{')
         c += [f'    {{ {x}, {y}, {_cstr(s)} }},' for x, y, s in lines]
         c.append('};')
     c.append(f'const char ending_perfect[] = {_cstr(ENDING_PERFECT)};')
     c.append('')
-    return '\n'.join(h), '\n'.join(c)
+    return '\n'.join(h), '\n'.join(cc), '\n'.join(c)

@@ -3,121 +3,108 @@
 #define GEN_H
 #define WORLD_W 128
 #define WORLD_H 120
-#define SCR_W 16
-#define SCR_H 12
 #define GRID_W 8
 #define GRID_H 10
-#define NAREAS 2
-#define AREA_H 60       /* cells per area */
-#define AREA_BANK0 4
-#define START_X 22
-#define START_Y 22
-#define NUM_SPAWNS 75
-#define NUM_ELEV 4
-#define MT_SPECIAL 95
-#define MT_FIRST_ITEM 100
-#define NUM_MT 114
-#define MT_BREAKB 95
-#define MT_BREAKR 96
-#define MT_BREAKG 97
-#define MT_BREAKY 98
-#define MT_DOOR 99
-#define MT_GUN 100
-#define MT_BOOTS 101
-#define MT_CLAWS 102
-#define MT_PLASMA 103
-#define MT_SPREAD 104
-#define MT_DASH 105
-#define MT_GLIDER 106
-#define MT_MISSILE 107
-#define MT_HIJUMP 108
-#define MT_HEAT 109
-#define MT_KEY 110
-#define MT_WAVE 111
-#define MT_TANK 112
-#define MT_CORE 113
-#define MT_SAVE 93
-#define MT_LADDER 89
-#define MT_ELEV 94
+#define NROOMS 38
+#define NZONES 6
+#define ZONE_BANK0 8
+#define START_X 59
+#define START_Y 10
+#define NUM_SPAWNS 85
+#define NZ_META 38
+#define NUM_MT 74
+#define MT_SPECIAL 49
+#define MT_FIRST_ITEM 58
+#define MT_BG0 20
+#define MT_DOOR 54
+#define MT_GATE 55
+#define MT_FLOOD 56
+#define MT_ESCDRAFT 57
 #define P_EMPTY 0
 #define P_SOLID 1
 #define P_ONEWAY 2
 #define P_LADDER 3
 #define P_SPIKE 4
-#define P_LAVA 5
+#define P_WATER 5
 #define P_DEEP 6
 #define P_SAVE 7
-#define P_ELEVATOR 8
-#define P_BREAKB 9
-#define P_BREAKR 10
-#define P_BREAKG 11
-#define P_BREAKY 12
-#define P_DOOR 13
-#define P_ITEM 14
-#define S_STAND_R 0
-#define S_RUN1_R 4
-#define S_RUN2_R 8
-#define S_JUMP_R 12
-#define S_SLIDE_R 16
-#define S_STAND_L 20
-#define S_RUN1_L 24
-#define S_RUN2_L 28
-#define S_JUMP_L 32
-#define S_SLIDE_L 36
-#define S_CLIMB 40
-#define S_BULLET 44
-#define S_SPREAD 46
-#define S_PLASMA 48
-#define S_PLASMA_V 50
-#define S_MISSILE_R 52
-#define S_MISSILE_L 54
-#define S_MISSILE_U 56
-#define S_WAVE 58
-#define S_ENSHOT 60
-#define S_ORB 62
-#define S_EXPLODE 64
-#define S_DIGIT0 68
-#define S_EICON 88
-#define S_BAT1 90
-#define S_BAT2 94
-#define S_CRAWL1 98
-#define S_CRAWL2 102
-#define S_HOP1 106
-#define S_HOP2 110
-#define S_DRONE1 114
-#define S_DRONE2 118
-#define S_TURRET 122
-#define S_JELLY1 114
-#define S_JELLY2 118
-#define S_KNIGHT1 122
-#define S_KNIGHT2 126
-#define S_SPIT1 130
-#define S_SPIT2 134
-#define S_WISP1 138
-#define S_WISP2 142
-#define S_BOSS 146
-#define SPR_COMMON 90
-#define WINDOW_TILES 56
+#define P_EXIT 8
+#define P_VENT 9
+#define P_BREAKB 10
+#define P_BREAKR 11
+#define P_BREAKG 12
+#define P_BREAKY 13
+#define P_BREAKC 14
+#define P_DOOR 15
+#define P_ITEM 16
+#define S_HERO 0
+#define S_SPARK 8
+#define S_FAN 10
+#define S_LANCE 12
+#define S_LANCE_V 14
+#define S_LANCE_R 16
+#define S_LANCE_L 18
+#define S_SQUIB_R 20
+#define S_SQUIB_L 22
+#define S_SQUIB_U 24
+#define S_GHOST 26
+#define S_CINDER 28
+#define S_CHARGED 30
+#define S_ENSHOT 34
+#define S_DROP_E 36
+#define S_DROP_S 38
+#define S_PUFF0 40
+#define S_PUFF1 44
+#define S_DIGIT0 48
+#define S_EICON 68
+#define S_COLON 70
+#define S_BOSS 112
+#define HF_STAND 0
+#define HF_RUN0 1
+#define HF_RUN1 2
+#define HF_RUN2 3
+#define HF_RUN3 4
+#define HF_JUMP 5
+#define HF_FALL 6
+#define HF_UP 7
+#define HF_DIAG 8
+#define HF_UPAIR 9
+#define HF_DIAGAIR 10
+#define HF_SLIDE 11
+#define HF_HURT 12
+#define HF_CLIMB0 13
+#define HF_EMBER0 14
+#define HF_EMBER1 15
+#define HERO_N 16
+#define SPR_COMMON 72
 #define BOSS_TILES 32
-#define REG_W 32
-#define REG_H 30
-#define REG_AREA_H 15
-#define MAP_SAVE_TILE 189
-#define MAP_ELEV_TILE 190
-#define MUS_STEPS 64
-#define COMMON_RUNS 1
-extern const unsigned char bg_palette[16], spr_palette[16];
-extern const unsigned int meta_tiles[], map_tiles[];
-extern const unsigned char mt_prop[], zone_bg[], zone_grid[], scr_row[];
-extern const unsigned char spawn_x[], spawn_y[], spawn_t[], map_regions[];
-extern const unsigned char elev_x[], elev_y[], elev_partner[], elev_boss[];
-extern const unsigned int mus_explore_bass[], mus_explore_lead[], mus_boss_bass[], mus_boss_lead[];
-extern const unsigned char common_bg[], spr_tiles[], boss_tiles[];
-extern const unsigned char area0_bg[], area0_spr[];
-extern const unsigned char area1_bg[], area1_spr[];
-extern const unsigned char *const area_bg[NAREAS], *const area_spr[NAREAS];
-extern const unsigned char world_map[];
-extern const unsigned int common_run_slot[], common_run_count[], common_run_off[];
-extern const unsigned int area_run_slot[], area_run_count[], area_run_off[];
-extern const unsigned char area_run_first[], area_spr_count[];
+#define MUS_STEPS 128
+#define TITLE_TILE0 96
+#define TITLE_TILES 310
+#define TRK_TITLE 0
+#define TRK_GUTTERS 1
+#define TRK_CLOCKWORKS 2
+#define TRK_GLASSHOUSE 3
+#define TRK_CISTERNS 4
+#define TRK_FOUNDRY 5
+#define TRK_NIGHTWELL 6
+#define TRK_BOSS 7
+#define TRK_ESCAPE 8
+typedef struct { unsigned char sx, sy, w, h, zone, spawn0, spawns; } Room;      /* in screens */
+typedef struct {                                 /* first thing in every zone bank */
+    const unsigned char *pal; const unsigned int *meta, *runs; const unsigned char *bg, *spr;
+    unsigned char spr_n; const unsigned char *frames;
+} ZoneHeader;
+extern const Room rooms[];
+extern const unsigned char spr_palette[16], title_palette[16], mt_prop[], room_grid[], spawn_x[], spawn_y[], spawn_t[];
+extern const unsigned int common_meta[], common_runs[], map_tiles[], title_nt[], note_period[];
+extern const unsigned char common_bg[], spr_tiles[], boss_tiles[], world_map[], hero_tiles[], map_quads[], title_bg[], track_speed[];
+extern const unsigned char *const track_data[];
+extern const char *const zone_name[];
+extern const ZoneHeader zone0;
+extern const ZoneHeader zone1;
+extern const ZoneHeader zone2;
+extern const ZoneHeader zone3;
+extern const ZoneHeader zone4;
+extern const ZoneHeader zone5;
 #endif

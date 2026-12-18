@@ -8,9 +8,11 @@
  * in content.py. To invent a new kind of move or attack, add an MV_ or AT_
  * case below and its name to MOVES / ATTACKS in content.py.
  *
- * Spawns come from tools/world.py (spawn_x/y/t). A spawn wakes when it comes
- * within SPAWN_MARGIN cells of the screen and sleeps again far off screen.
- * Killed enemies stay dead until their spawn point leaves the screen.
+ * Spawns come from tools/world.py (spawn_x/y/t), sorted by room, and only the
+ * current room's slice is looked at. A spawn wakes when it comes within
+ * SPAWN_MARGIN cells of the screen and sleeps again far off screen. Killed
+ * enemies stay dead until you leave the room. A boss wakes once Wick is well
+ * inside its room, and drops the portcullises (boss_lock) until it falls.
  * ======================================================================== */
 #include "game.h"
 
@@ -24,14 +26,11 @@ unsigned char boss_dead;
 unsigned char es_live, pb_live, ex_live, orb_live;
 
 /* ------------------------------------------------------------------ helpers */
-unsigned char overlap(int ax, int ay, unsigned char aw, unsigned char ah,
-                      int bx, int by, unsigned char bw, unsigned char bh) {
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 void add_boom(int x, int y) {
     unsigned char i;
     for (i = 0; i < MAX_EX; i++) if (!ex[i].t) { ex[i].t = EXPLODE_T; ex[i].x = x; ex[i].y = y; ex_live++; return; }
 }
+static unsigned char summons;                 /* summoned minions alive */
 static unsigned char shot_dmg;               /* damage of shots fired this call (phase shot_dmg) */
 static void enemy_shot(int x, int y, signed char vx, signed char vy) {
     unsigned char i;
@@ -50,11 +49,13 @@ static void aim(int dx, int dy, signed char sp, signed char *vx, signed char *vy
     else if (ay > (ax << 1)) { *vx = 0;         *vy = sy * sp; }
     else                     { *vx = sx * half; *vy = sy * sp; }
 }
-static void drop_orb(int x, int y) {          /* ~1 in 3 kills drops an energy orb */
-    unsigned char i;
-    if ((rnd() & 3) == 0) return;
-    if (rnd() > 110) return;
-    for (i = 0; i < MAX_ORB; i++) if (!orb[i].life) { orb[i].life = ORB_LIFE; orb[i].x = x + 4; orb[i].y = y; orb_live++; return; }
+static void drop_orb(int x, int y) {          /* ~2 in 5 kills leave energy or squibs */
+    unsigned char i, r = rnd();
+    Orb *o = orb;
+    if (r > 110) return;
+    for (i = MAX_ORB; i; i--, o++) if (!o->life) {
+        o->life = ORB_LIFE; o->x = x + 4; o->y = y; o->ammo = ammo < ammo_max && (r & 1); orb_live++; return;
+    }
 }
 /* The enemy being thought about is copied into E (and its phase into P, the
  * player offset into dx/dy) while it moves: SDCC makes far faster code for
@@ -98,15 +99,23 @@ static void start_boss(unsigned char kind) {
     boss_kind = kind;
     boss_upload = BOSS_TILES;                   /* stream its art in over a few frames */
     boss_upload_off = 0;
-    music_boss = 1; music_restart = 1;
+    music_track = TRK_BOSS; music_restart = 1;
     boss_dying = 0;
+    boss_lock = 1; redraw_hidden(); sfx(SFX_DOOR);
+}
+static void burst_summons(void) {
+    unsigned char i;
+    for (i = 0; i < MAX_EN; i++) if (en[i].type && en[i].sp == 0xFF) { add_boom(en[i].x, en[i].y); en[i].type = 0; }
+    summons = 0;
 }
 static void boss_death(void) {
     boss_dead |= enemy_defs[E.type].boss_bit;  /* reveals its drop (content.py 'drop') */
     E.type = 0;
     if (E.sp != 0xFF) spawn_state[E.sp] = 2;
-    music_boss = 0;
-    redraw_all = 1;                             /* repaint so the drop appears */
+    boss_lock = 0; redraw_hidden();             /* gates up, and its drop appears */
+    boss_slot = 0xFF; summons = 0;
+    zone_music(); sfx(SFX_DOOR);
+    burst_summons();                            /* whatever it called up goes with it */
 }
 void boss_upload_vblank(void) {
     if (boss_upload) {
@@ -119,7 +128,6 @@ void boss_upload_vblank(void) {
 }
 
 /* ===================================================================== spawning */
-static unsigned char summons;                 /* summoned minions alive */
 static Enemy *spawn_enemy(unsigned char t, int x, int y, unsigned char sp) {
     unsigned char i;
     for (i = 0; i < MAX_EN; i++) if (!en[i].type) {
@@ -131,8 +139,8 @@ static Enemy *spawn_enemy(unsigned char t, int x, int y, unsigned char sp) {
         e->dir = (x & 16) ? 1 : -1;
         e->hp = d->hp; e->d = d; e->p = &phases[d->phase0]; e->ground_t = 0;
         if (d->boss_bit) {
-            e->hp = 255; boss_hp = d->hp; e->t = 0; e->at = 0; e->dir = -1;
-            start_boss(t); boss_slot = i;
+            e->hp = 255; boss_hp = d->hp; e->t = 0; e->at = 0; e->dir = -1; e->tile = 0;
+            boss_slot = i; start_boss(t);
         }
         return e;
     }
@@ -140,29 +148,25 @@ static Enemy *spawn_enemy(unsigned char t, int x, int y, unsigned char sp) {
 }
 static void activate(unsigned char s) {
     unsigned char t = spawn_t[s];
-    if (boss_dead & enemy_defs[t].boss_bit) return;
-    /* one boss at a time: they share the boss sprite slot, energy bar and music
-     * (the other waits; the scan tries again on a later frame) */
-    if (enemy_defs[t].boss_bit && boss_slot != 0xFF && IS_BOSS(en[boss_slot].type)) return;
+    if (enemy_defs[t].boss_bit) {
+        if ((boss_dead & enemy_defs[t].boss_bit) || boss_slot != 0xFF) return;
+        if (px < room_l + 40 || px > room_r - 56 || !grounded) return;    /* let Wick step clear of the gates */
+    }
     if (spawn_enemy(t, spawn_x[s] << 4, spawn_y[s] << 4, s)) spawn_state[s] = 1;
 }
 
 static unsigned char win_l, win_t, win_w, win_h, scan_phase;   /* activation window, in cells */
 void spawn_scan(void) {
-    unsigned char i;
+    unsigned char i, n = rooms[cur_room].spawn0 + rooms[cur_room].spawns;
     {
         unsigned char cx = (unsigned int)cam_x >> 4, cy = (unsigned int)cam_y >> 4;
         win_l = cx < SPAWN_MARGIN ? 0 : cx - SPAWN_MARGIN; win_w = cx + 15 + SPAWN_MARGIN - win_l;
         win_t = cy < SPAWN_MARGIN ? 0 : cy - SPAWN_MARGIN; win_h = cy + 11 + SPAWN_MARGIN - win_t;
     }
     scan_phase = (scan_phase + 1) & (SPAWN_SCAN_EVERY - 1);   /* part of the list per frame */
-    for (i = scan_phase; i < NUM_SPAWNS; i += SPAWN_SCAN_EVERY) {
-        unsigned char st = spawn_state[i];
-        unsigned char inside = (unsigned char)(spawn_x[i] - win_l) <= win_w &&
-                               (unsigned char)(spawn_y[i] - win_t) <= win_h;
-        if (st == 2) { if (!inside) spawn_state[i] = 0; }
-        else if (st == 0 && inside) activate(i);
-    }
+    for (i = rooms[cur_room].spawn0 + scan_phase; i < n; i += SPAWN_SCAN_EVERY)
+        if (!spawn_state[i] && ((unsigned char)(spawn_x[i] - win_l) <= win_w || IS_BOSS(spawn_t[i])) &&
+            (unsigned char)(spawn_y[i] - win_t) <= win_h) activate(i);
 }
 
 void reset_actors(void) {
@@ -174,7 +178,7 @@ void reset_actors(void) {
     for (i = 0; i < MAX_ORB; i++) orb[i].life = 0;
     es_live = pb_live = ex_live = orb_live = 0;
     for (i = 0; i < NUM_SPAWNS; i++) spawn_state[i] = 0;
-    boss_slot = 0xFF; boss_upload = 0; boss_dying = 0; music_boss = 0; summons = 0;
+    boss_slot = 0xFF; boss_upload = 0; boss_dying = 0; boss_lock = 0; summons = 0;
 }
 
 /* ===================================================================== moves
@@ -219,16 +223,19 @@ static void mv_walk(void) {
         unsigned char h = ++E.a;
         E.y = E.by - ((h * (BOSS_HOP_FRAMES - h)) >> 3);
         if (!wall_ahead()) E.x += E.dir;
-        if (h >= BOSS_HOP_FRAMES) { E.st = 0; E.a = 0; E.y = E.by; if (sz == 32) { shake = 8; sfx(SFX_BREAK); } }
+        if (h >= BOSS_HOP_FRAMES) { E.st = 0; E.a = 0; E.y = E.by; if (sz == 32) { shake = 8; sfx(SFX_BREAK); E.dir = dx > 0 ? 1 : -1; } }
     }
 }
 static void mv_fly(void) {
     unsigned int r = P->param == 255 ? 999 : P->param, w = r + r - 1;
     if ((unsigned int)(dx + r - 1) < w && (unsigned int)(dy + r - 1) < w) {
-        unsigned char n;
+        unsigned char n, hf = sz >> 1;
         for (n = steps(P->speed); n; n--) {
-            E.x += dx > 0 ? 1 : dx < 0 ? -1 : 0;
-            if (n & 1) E.y += dy > 0 ? 1 : dy < 0 ? -1 : 0;
+            if (dx > 0) { if ((E.x & 15) || !solid_at(E.x + sz, E.y + hf)) E.x++; }
+            else if (dx < 0) { if ((E.x & 15) || !solid_at(E.x - 1, E.y + hf)) E.x--; }
+            if (E.t & 1) continue;
+            if (dy > 4) { if ((E.y & 15) || !solid_at(E.x + hf, E.y + sz)) E.y++; }
+            else if (dy < -4) { if ((E.y & 15) || !solid_at(E.x + hf, E.y - 1)) E.y--; }
         }
     } else if ((E.t & 7) == 0) E.y += (E.t & 64) ? 1 : -1;   /* idle bob */
 }
@@ -243,14 +250,14 @@ static void mv_patrol(void) {
 static void mv_hop(void) {
     if (E.st == 0) {
         if (fall()) return;
-        if (++E.a > P->param && dx > -128 && dx < 128) { E.st = 1; E.a = 0; E.by = E.y; E.dir = dx > 0 ? 1 : -1; }
+        if (++E.a > P->param && (sz == 32 || (dx > -128 && dx < 128))) { E.st = 1; E.a = 0; E.by = E.y; E.dir = dx > 0 ? 1 : -1; }
     } else {
         unsigned char h = ++E.a, n;
         int ny = E.by - ((h * (HOP_FRAMES - h)) >> 3);
         for (n = steps(P->speed); n; n--) if (!wall_ahead()) E.x += E.dir;
         if (h < HOP_FRAMES / 2 && solid_at(E.x + (sz >> 1), ny)) E.a = HOP_FRAMES - h;   /* bonked */
         E.y = ny;
-        if (h >= HOP_FRAMES) { E.st = 0; E.a = 0; E.y = E.by; }
+        if (h >= HOP_FRAMES) { E.st = 0; E.a = 0; E.y = E.by; if (sz == 32) { shake = 8; sfx(SFX_BREAK); } }
     }
 }
 static void mv_sine(void) {
@@ -282,12 +289,49 @@ static void mv_charge(void) {
         if (--E.a == 0) E.st = 0;
     }
 }
-static void mv_orbit(void) {
+static void mv_orbit(void) {                    /* glide toward the curve, so phases blend */
     unsigned char a;
+    int d;
     E.a += steps(P->speed);
     a = E.a;
-    E.x = E.bx + ((sin64[a & 63] * (int)P->param) >> 6);
-    E.y = E.by + ((sin64[(a << 1) & 63] * (int)P->param) >> 7);
+    d = E.bx + ((sin64[(a >> 1) & 63] * (int)P->param) >> 6) - E.x;
+    if (d > 3) d = 3; else if (d < -3) d = -3; E.x += d;
+    d = E.by + ((sin64[a & 63] * (int)P->param) >> 7) - E.y;
+    if (d > 2) d = 2; else if (d < -2) d = -2; E.y += d;
+}
+static void mv_dive(void) {                     /* hang; drop on the player; wind back up */
+    unsigned char n;
+    switch (E.st) {
+    case 0:
+        if (dy > 0 && dy < 150 && dx > -(int)P->param && dx < (int)P->param) { E.st = 1; E.a = 0; }
+        break;
+    case 1:
+        for (n = steps(P->speed); n; n--) {
+            if (solid_at(E.x + 8, E.y + sz) || ++E.a > 144) { E.st = 2; E.a = 40; return; }
+            E.y++;
+        }
+        break;
+    case 2: if (--E.a == 0) E.st = 3; break;
+    default: if (E.y > E.by) E.y--; else E.st = 0;
+    }
+}
+/* cling: crawl round a block, always keeping it on the right-hand side.
+ * heading E.a: 0 right, 1 down, 2 left, 3 up; turns only happen on cell corners */
+static const signed char hx4[4] = { 1, 0, -1, 0 }, hy4[4] = { 0, 1, 0, -1 };
+static unsigned char cell_solid(unsigned char h) { return solid_at(E.x + 8 + hx4[h] * 16, E.y + 8 + hy4[h] * 16); }
+static void mv_cling(void) {
+    unsigned char n;
+    for (n = steps(P->speed); n; n--) {
+        if (((E.x | E.y) & 15) == 0) {
+            unsigned char side = (E.a + 1) & 3;
+            if (!cell_solid(side)) {                   /* outer corner: turn toward the wall */
+                if (E.st || cell_solid((side + 1) & 3)) { E.a = side; E.st = 0; }
+            } else if (cell_solid(E.a)) E.a = (E.a + 3) & 3;   /* inner corner: turn away */
+            if (cell_solid(E.a)) return;
+            E.st = 1;
+        }
+        E.x += hx4[E.a]; E.y += hy4[E.a];
+    }
 }
 
 /* ===================================================================== attacks */
@@ -343,7 +387,9 @@ static unsigned char think(void) {
         while (E.ph + 1 < d->nphases && boss_hp <= E.p[1].hp) {
             unsigned char old = E.p->move;
             if (E.st && (old == MV_WALK || old == MV_HOP)) E.y = E.by;   /* land a hop */
-            if (old != MV_ORBIT) E.a = 0;
+            if (old == MV_FLY) { E.bx = E.x; E.by = E.y; }
+            E.a = 0;
+            burst_summons();                    /* keeps the screen readable, and the frame rate up */
             E.ph++; E.p++; E.st = 0; flash_t = 6; flash_col = 0x11;   /* phase change flash */
         }
     }
@@ -356,9 +402,17 @@ static unsigned char think(void) {
     case MV_SINE:   mv_sine(); break;
     case MV_CHARGE: mv_charge(); break;
     case MV_ORBIT:  mv_orbit(); break;
+    case MV_DIVE:   mv_dive(); break;
+    case MV_CLING:  mv_cling(); break;
     default:        if (E.st == 0) fall();    /* MV_STILL: just sit (or drop to the floor) */
     }
     if (E.type) attack();
+    if (d->boss_bit) {                          /* bosses stay in their room */
+        if (E.x < room_l + 20) E.x = room_l + 20;
+        if (E.x > room_r - 52) E.x = room_r - 52;
+        if (E.y < room_t + 24) E.y = room_t + 24;
+        if (E.y > room_b - 48) E.y = room_b - 48;
+    }
     return 1;
 }
 
@@ -393,26 +447,27 @@ static void step_enemy(void) {
     if (!E.type) return;
     d = E.d;
     if (hit) {
-        /* touching it? the player's box (px+3, py+2, 10x14) against its hitbox
-         * (x+hx, y+hy, hw x hh), written as two unsigned range checks on dx/dy */
-        unsigned char ax = d->hx + d->hw - 4, ay = d->hy + d->hh - 3;
-        if ((unsigned int)(ax - dx) < (unsigned char)(d->hw + 9) &&
-            (unsigned int)(ay - dy) < (unsigned char)(d->hh + 13))
+        /* touching it? the player's box (px+3, py+ptop, 10 x ph) against its
+         * hitbox (x+hx, y+hy, hw x hh), as two unsigned range checks */
+        if ((unsigned int)(dx + 12 - d->hx) < (unsigned char)(d->hw + 9) &&
+            (unsigned int)(dy + ptop + ph - 1 - d->hy) < (unsigned char)(d->hh + ph - 1))
             hurt_player(E.x + (d->size >> 1), d->dmg);
     }
     /* the sprite to draw this frame (render.c just reads it) */
     if (!(E.flash & 2) && !(d->boss_bit && (boss_upload || (boss_dying & 4)))) {
         unsigned char use_a = d->anim == ANIM_STATE ? E.st != 0 : (E.t & bitm[d->anim]);
         t = use_a ? d->frame_a : d->frame_b;
+        if (!d->boss_bit) t = frame_tile[t];
     }
     E.tile = t;
 }
 
-/* enemy shots: player box (px+3, py+2, 10x14) vs shot box (x+1, y+5, 6x6) */
+/* enemy shots: player box vs shot box (x+1, y+5, 6x6) */
 static void update_shots(void) {
     Shot *s = es;
     unsigned char i;
-    int shot_l = cam_x - 16, shot_t = cam_y - 16;
+    int shot_l = cam_x - 16, shot_t = cam_y - 16, top = py + ptop - 11;   /* shot y must be above... */
+    unsigned char span = ph + 5;
     es_live = 0;
     for (i = MAX_ES; i; i--, s++) {
         int x, y;
@@ -421,8 +476,8 @@ static void update_shots(void) {
         x = s->x + s->vx; s->x = x;
         y = s->y + s->vy; s->y = y;
         if ((unsigned int)(x - shot_l) > 280 || (unsigned int)(y - shot_t) > 216 ||
-            ((s->life & 1) && solid_at(x + 4, y + 8))) { s->life = 0; continue; }   /* walls: every 2nd frame */
-        if ((unsigned int)(x - px + 3) < 15 && (unsigned int)(y - py + 8) < 19) {
+            (((s->life + i) & 3) == 0 && solid_at(x + 4, y + 8))) { s->life = 0; continue; }   /* walls: each shot every 4th frame, in turns */
+        if ((unsigned int)(x - px + 3) < 15 && (unsigned int)(y - top) < span) {
             hurt_player(x + 4, s->dmg); s->life = 0; continue;
         }
         es_live++;
@@ -436,8 +491,11 @@ static void update_orbs(void) {
         if (!o->life) continue;
         o->life--;
         if (!solid_at(o->x + 4, o->y + 12)) o->y++;
-        if (overlap(px + 2, py, 12, 16, o->x, o->y + 4, 8, 8)) {
-            o->life = 0; hp += ORB_HEAL; if (hp > hp_max) hp = hp_max; sfx(SFX_PICKUP); continue;
+        if ((unsigned int)(px + 10 - o->x) < 18 && (unsigned int)(py + 11 - o->y) < (unsigned char)(ph + 7)) {
+            o->life = 0; sfx(SFX_PICKUP);
+            if (o->ammo) { ammo += AMMO_DROP; if (ammo > ammo_max) ammo = ammo_max; }
+            else { hp += ORB_HEAL; if (hp > hp_max) hp = hp_max; }
+            continue;
         }
         if (o->life) orb_live++;
     }
@@ -450,15 +508,14 @@ void update_enemies(void) {
     int far_l = cam_x - DESPAWN_MARGIN, far_t = cam_y - DESPAWN_MARGIN;
     for (i = MAX_EN; i; i--, e++) {
         if (!e->type) continue;
-        if ((unsigned int)(e->x - far_l) > 256 + 2 * DESPAWN_MARGIN ||
-            (unsigned int)(e->y - far_t) > 192 + 2 * DESPAWN_MARGIN) {
+        if (!IS_BOSS(e->type) && ((unsigned int)(e->x - far_l) > 256 + 2 * DESPAWN_MARGIN ||
+            (unsigned int)(e->y - far_t) > 192 + 2 * DESPAWN_MARGIN)) {
             if (e->sp == 0xFF) summons--; else spawn_state[e->sp] = 0;   /* sleep */
-            if (IS_BOSS(e->type)) music_boss = 0;
             e->type = 0; continue;
         }
         /* off screen, enemies only think every other frame (they are awake
          * SPAWN_MARGIN cells around the view so they're in place when it arrives) */
-        if (((frame_ct ^ i) & 1) && ((unsigned int)(e->x - cam_x + 32) > 320 ||
+        if (((frame_ct ^ i) & 1) && e->sp != 0xFF && !IS_BOSS(e->type) && ((unsigned int)(e->x - cam_x + 32) > 320 ||
                                     (unsigned int)(e->y - cam_y + 32) > 256)) continue;
         load_E(e);                            /* work on a copy in E (see top) */
         step_enemy();

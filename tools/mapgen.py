@@ -1,101 +1,97 @@
-"""Turns the ASCII world (world.py) into the metatile map: autotiling, decor,
-spawn list, elevators, per-zone tables and the pause-map regions.
-"""
+"""Turns the carved world (world.py) into the metatile map: autotiling, decor,
+spawn list, the room table and the pause-map."""
 import random
 import world as W
 import content
 from metatiles import *
 
-# ===================================================================== world
 rows = WORLD_ROWS
-GW, GH = W.GX * W.SW, W.GY * W.SH
-AREA_H = W.AREA_ROWS * W.SH                    # cells per area (vertical)
-def zone_at(x, y): return W.ZONES[y // W.SH][x // W.SW]
-def ch(x, y):
-    if 0 <= x < GW and 0 <= y < GH: return rows[y][x]
-    return '#'
-SOLIDISH = set('#BRGYD12')
+GW, GH = W.GW, W.GH
+def ch(x, y): return rows[y][x] if 0 <= x < GW and 0 <= y < GH else '#'
+SOLIDISH = set('#BRGYCDX')
+TEXSOLID = set('#x')                          # what the stone texture joins up with
 ITEM_CHARS = ''.join(it['char'] for it in content.ITEMS)
-start = None
-spawns = []
-pads = {}                                      # digit -> [(x, y, area), ...]
-ENEMY = {e['char']: i + 1 for i, e in enumerate(content.ENEMIES)}      # letter -> E_* id
+ENEMY = {e['char']: i + 1 for i, e in enumerate(content.ENEMIES)}
+start, spawns = None, []
 wmap = bytearray(GW * GH)
+def room_of(x, y): return SCREEN_ROOM[y // W.SH][x // W.SW]
+def joined(x, y): return not (0 <= x < GW and 0 <= y < GH) or rows[y][x] in TEXSOLID
+
+plain = [[rows[y][x] in '.P' or rows[y][x] in ENEMY for x in range(GW)] for y in range(GH)]
 mr = random.Random(77)
+deco = {}
+# big set pieces: 2x2 cells on even coordinates, in open wall, not too close together
+placed = []
+spots = [(x, y) for y in range(0, GH, 2) for x in range(0, GW, 2)]
+mr.shuffle(spots)
+for (x, y) in spots:
+    if not all(plain[y + j][x + i] for j in (0, 1) for i in (0, 1)): continue
+    if any(abs(x - a) < 8 and abs(y - b) < 6 for a, b in placed): continue
+    if len({room_of(x + i, y + j) for i in (0, 1) for j in (0, 1)}) > 1: continue
+    k = mr.randrange(2); placed.append((x, y))
+    for j in (0, 1):
+        for i in (0, 1): deco[x + i, y + j] = MTID[f'set{k}{j * 2 + i}']
+
 for y in range(GH):
     for x in range(GW):
         c = rows[y][x]
-        z = zone_at(x, y)
         if c in ENEMY: spawns.append((x, y, ENEMY[c])); c = '.'
         if c == 'P': start = (x, y); c = '.'
+        phase = (x & 1) + (y & 1) * 2
         if c == '#':
-            up = ch(x, y - 1) in SOLIDISH; dn = ch(x, y + 1) in SOLIDISH
-            if not up and not dn: m = MTID[z+'tb']
-            elif not up: m = MTID[z+'top']
-            elif not dn: m = MTID[z+'bot']
-            else: m = MTID[z + ('in0' if (x * 7 + y * 13) % 5 else 'in1')]
+            m = (0 if joined(x, y - 1) else 1) | (0 if joined(x, y + 1) else 2) | \
+                (0 if joined(x - 1, y) else 4) | (0 if joined(x + 1, y) else 8)
+            mt = MTID[f'm{m}'] if m else MTID[f'in{phase}']
+        elif c == 'x': mt = MTID['fake']
         elif c == '.':
-            below = ch(x, y + 1) in SOLIDISH; above = ch(x, y - 1) in SOLIDISH
+            below, above = ch(x, y + 1) in '#', ch(x, y - 1) == '#'
             r = mr.random()
-            if below and r < .33: m = MTID[z+'floor']
-            elif above and r < .40: m = MTID[z+'ceil']
-            elif r < .10: m = MTID[z+'misc']
-            else: m = MTID[z + ('bg1' if mr.random() < .3 else 'bg0')]
-        elif c == '-': m = MTID[z+'plat']
-        elif c == 'H': m = MTID['ladder']
-        elif c == '^': m = MTID['spike']
-        elif c == '~': m = MTID['lava']
-        elif c == '=': m = MTID['deep']
-        elif c == 'S': m = MTID['save']
-        elif c.isdigit():
-            m = MTID['elev']; pads.setdefault(c, []).append((x, y, y // AREA_H))
-        elif c in 'BRGYD': m = MTID[c]
-        elif c in ITEM_CHARS: m = MTID[c]
+            if (x, y) in deco: mt = deco[x, y]
+            elif below and not y & 1 and r < .34: mt = MTID[f'fl{x & 1}']
+            elif above and y & 1 and r < .40: mt = MTID[f'ce{x & 1}']
+            elif phase == 3 and r < .10: mt = MTID['misc']
+            else: mt = MTID[f'bg{phase}']
+        elif c == '-': mt = MTID['plat']
+        elif c == 'H': mt = MTID['ladder']
+        elif c == '^': mt = MTID['spike']
+        elif c == '~': mt = MTID['water0' if ch(x, y - 1) == '~' else 'water1']
+        elif c == '=': mt = MTID['deep0' if ch(x, y - 1) == '=' else 'deep1']
+        elif c == 'S': mt = MTID['save']; wmap[(y - 1) * GW + x] = MTID['save1']
+        elif c == 'E': mt = MTID['exit']; wmap[(y - 1) * GW + x] = MTID['exit1']
+        elif c in 'BRGYCDIXWV' or c in ITEM_CHARS: mt = MTID[c]
         else: raise SystemExit(f'bad char {c!r} at {x},{y}')
-        wmap[y * GW + x] = m
+        wmap[y * GW + x] = mt
 assert start, 'no P (player start) in the world'
-spawns.sort()
+spawns.sort(key=lambda s: (room_of(s[0], s[1]), s))        # grouped by room: world.c walks one room's slice
 assert len(spawns) <= 255
 
-# elevators: each digit must appear once per area (a pad in each of two areas).
-# A pad that shares its screen with a boss stays dormant until that boss falls
-# (both pads of the pair).
-elevators = []                                 # (x, y, partner index)
-elev_boss = []                                 # boss E_ id that must be beaten, or 0
-def boss_in_screen(x, y):
-    for (sx, sy, t) in spawns:
-        if sx // W.SW == x // W.SW and sy // W.SH == y // W.SH and content.ENEMIES[t - 1]['size'] == 32:
-            return t
-    return 0
-for d in sorted(pads):
-    p = pads[d]
-    assert len(p) == 2 and p[0][2] != p[1][2], f'elevator {d} needs exactly one pad in each of two areas: {p}'
-    i = len(elevators)
-    elevators.append((p[0][0], p[0][1], i + 1)); elevators.append((p[1][0], p[1][1], i))
-    req = boss_in_screen(*p[0][:2]) or boss_in_screen(*p[1][:2])
-    elev_boss += [req, req]
+# ===================================================================== rooms
+rooms = []                                                  # sx, sy, w, h, zone, first spawn, spawn count
+for i, r in enumerate(W.ROOMS):
+    mine = [k for k, s in enumerate(spawns) if room_of(s[0], s[1]) == i]
+    rooms.append((r.sx, r.sy, r.w, r.h, ZONES.index(r.zone), mine[0] if mine else 0, len(mine)))
+room_grid = [SCREEN_ROOM[y][x] for y in range(W.GY) for x in range(W.GX)]
 
-# replacement background for cleared/hidden cells, per zone
-ZONE_IDX = {z: i for i, z in enumerate(ZONE_LETTERS)}
-zone_bg = [MTID[z+'bg0'] if z + 'bg0' in MTID else 0 for z in ZONE_LETTERS]
-zone_grid = [ZONE_IDX[W.ZONES[gy][gx]] for gy in range(W.GY) for gx in range(W.GX)]
-
-# minimap regions: 4x4 metatiles each -> 32 x 15 per area
-RX, RY = GW // 4, GH // 4
-def region_open(rx, ry):
-    if not (0 <= rx < RX and 0 <= ry < RY): return False
-    if (ry * 4) // AREA_H != ((ry * 4 + 3) // AREA_H): return False
-    n = sum(1 for y in range(ry*4, ry*4+4) for x in range(rx*4, rx*4+4) if rows[y][x] not in '#')
-    return n >= 3
-def region_has(rx, ry, chars):
-    return any(rows[y][x] in chars for y in range(ry*4, ry*4+4) for x in range(rx*4, rx*4+4))
-regions = []
-for ry in range(RY):
-    for rx in range(RX):
-        if not region_open(rx, ry): regions.append(0xFF); continue
-        if region_has(rx, ry, 'S'): regions.append(0x10); continue
-        if region_has(rx, ry, '123456789'): regions.append(0x11); continue
-        same = lambda a, b: region_open(a, b) and (b * 4) // AREA_H == (ry * 4) // AREA_H
-        m = (1 if same(rx, ry-1) else 0) | (2 if same(rx+1, ry) else 0) | \
-            (4 if same(rx, ry+1) else 0) | (8 if same(rx-1, ry) else 0)
-        regions.append(m)
+# ===================================================================== pause map: 2x2 characters per screen
+def passable(c): return c not in '#'
+def edge_open(sx, sy, qx, qy, d):
+    """is the outer edge `d` of quadrant (qx, qy) of a screen open? (same room, or a door there)"""
+    nx, ny = sx + (d == 2) - (d == 8), sy + (d == 4) - (d == 1)
+    if not (0 <= nx < W.GX and 0 <= ny < W.GY): return False
+    if SCREEN_ROOM[sy][sx] == SCREEN_ROOM[ny][nx]: return True
+    x0, y0 = sx * W.SW, sy * W.SH
+    if d in (2, 8):
+        a, b = (x0 + W.SW - 1, x0 + W.SW) if d == 2 else (x0, x0 - 1)
+        ys = range(y0 + qy * 6, y0 + qy * 6 + 6)
+        return any(passable(rows[y][a]) and passable(rows[y][b]) for y in ys)
+    a, b = (y0 + W.SH - 1, y0 + W.SH) if d == 4 else (y0, y0 - 1)
+    return any(passable(rows[a][x]) and passable(rows[b][x]) for x in range(x0 + qx * 8, x0 + qx * 8 + 8))
+map_quads = []
+for my in range(W.GY * 2):
+    for mx in range(W.GX * 2):
+        sx, sy, qx, qy = mx // 2, my // 2, mx & 1, my & 1
+        cells = [rows[y][x] for y in range(sy * 12 + qy * 6, sy * 12 + qy * 6 + 6) for x in range(sx * 16 + qx * 8, sx * 16 + qx * 8 + 8)]
+        if 'S' in cells: map_quads.append(16); continue
+        m = (1 if qy or edge_open(sx, sy, qx, qy, 1) else 0) | (4 if not qy or edge_open(sx, sy, qx, qy, 4) else 0)
+        m |= (2 if not qx or edge_open(sx, sy, qx, qy, 2) else 0) | (8 if qx or edge_open(sx, sy, qx, qy, 8) else 0)
+        map_quads.append(m)
